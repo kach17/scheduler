@@ -82,6 +82,8 @@ data class Settings(
     /** For deadline tasks the search runs up to the deadline, but at most this far. */
     val maxDeadlineSearch: Duration = Duration.ofDays(30),
     val defaultAppointment: Duration = Duration.ofMinutes(60),
+    /** Length given to a task when the person did not say one. Fixed on purpose: never asked, never a setting. */
+    val defaultTask: Duration = Duration.ofMinutes(15),
     val appointmentReminderMinutes: Int = 10,
     val deadlineWarning: Duration = Duration.ofHours(2),
     val quietFrom: LocalTime? = LocalTime.of(22, 0),

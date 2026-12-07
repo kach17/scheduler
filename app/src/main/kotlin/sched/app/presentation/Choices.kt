@@ -36,11 +36,6 @@ enum class RemindChoice(override val label: String, val minutes: Int) : Labeled 
     }
 }
 
-/** Quick answers to "How long will it take?". The label is spoken to the parser as if typed. */
-enum class DurationChoice(override val label: String) : Labeled {
-    QUARTER("15 min"), HALF("30 min"), THREE_QUARTERS("45 min"), HOUR("1 hour")
-}
-
 /** Free gap kept around items. */
 enum class GapChoice(val minutes: Int) : Labeled {
     FIVE(5), TEN(10), FIFTEEN(15), TWENTY(20);

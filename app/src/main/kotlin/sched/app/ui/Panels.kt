@@ -19,7 +19,6 @@ import sched.app.presentation.*
 import sched.core.Kind
 import sched.core.MissedAction
 import sched.core.Occurrence
-import sched.core.Slot
 
 /** Height of the floating toolbar zone that capture sheets leave free at the bottom. */
 private val TOOLBAR_ZONE = 112.dp
@@ -60,10 +59,6 @@ private fun ColumnScope.CaptureContent(vm: MainViewModel, panel: Panel) {
         Panel.Typing -> TypingBox(vm)
         is Panel.Ask -> {
             SheetTitle(panel.pending.question)
-            if (panel.pending.slot == Slot.DURATION) {
-                Spacer(Modifier.height(8.dp))
-                ConnectedGroup(DurationChoice.entries, selected = null, onSelect = { vm.submit(it.label) })
-            }
         }
         is Panel.Propose -> {
             SheetTitle(panel.proposal.summary)

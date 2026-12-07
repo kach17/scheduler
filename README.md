@@ -39,3 +39,10 @@ The `platform`, `data` and `ui` layers have never been compiled (no Android SDK 
 - Copy lives in `Texts` rather than `strings.xml`; move it if you localise.
 - Sleep time uses two sequential time-picker dialogs.
 - Old V2–V4 boards remain on the design canvas.
+
+## Capture rules (one pipeline, everywhere)
+
+- A task with no length is saved at once with a fixed **15 min** (`Settings.defaultTask`). It is never asked about and is not a setting.
+- Anything the person says is kept: "call mom at 4pm for half an hour" is 16:00-16:30; "call mom at 4pm" is 16:00-16:15.
+- A flexible task is placed in the next free slot and saved immediately. The line shown afterwards says when it landed; Undo is one tap.
+- Questions remain only where something is truly missing (title, date or time) or truly conflicting (clash, which one).

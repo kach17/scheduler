@@ -1,0 +1,335 @@
+
+--- a/README.md	2026-12-07 15:34:26.005081770 +0100
++++ b/README.md	2026-12-07 23:39:33.639018284 +0100
+@@ -39,3 +39,10 @@
+ - Copy lives in `Texts` rather than `strings.xml`; move it if you localise.
+ - Sleep time uses two sequential time-picker dialogs.
+ - Old V2–V4 boards remain on the design canvas.
++
++## Capture rules (one pipeline, everywhere)
++
++- A task with no length is saved at once with a fixed **15 min** (`Settings.defaultTask`). It is never asked about and is not a setting.
++- Anything the person says is kept: "call mom at 4pm for half an hour" is 16:00-16:30; "call mom at 4pm" is 16:00-16:15.
++- A flexible task is placed in the next free slot and saved immediately. The line shown afterwards says when it landed; Undo is one tap.
++- Questions remain only where something is truly missing (title, date or time) or truly conflicting (clash, which one).
+
+--- a/app/src/main/kotlin/sched/app/presentation/Choices.kt	2026-12-07 15:34:26.005726858 +0100
++++ b/app/src/main/kotlin/sched/app/presentation/Choices.kt	2026-12-07 23:39:12.548096172 +0100
+@@ -36,11 +36,6 @@
+     }
+ }
+ 
+-/** Quick answers to "How long will it take?". The label is spoken to the parser as if typed. */
+-enum class DurationChoice(override val label: String) : Labeled {
+-    QUARTER("15 min"), HALF("30 min"), THREE_QUARTERS("45 min"), HOUR("1 hour")
+-}
+-
+ /** Free gap kept around items. */
+ enum class GapChoice(val minutes: Int) : Labeled {
+     FIVE(5), TEN(10), FIFTEEN(15), TWENTY(20);
+
+--- a/app/src/main/kotlin/sched/app/ui/Panels.kt	2026-12-07 15:34:26.005879678 +0100
++++ b/app/src/main/kotlin/sched/app/ui/Panels.kt	2026-12-07 23:37:40.278864010 +0100
+@@ -19,7 +19,6 @@
+ import sched.core.Kind
+ import sched.core.MissedAction
+ import sched.core.Occurrence
+-import sched.core.Slot
+ 
+ /** Height of the floating toolbar zone that capture sheets leave free at the bottom. */
+ private val TOOLBAR_ZONE = 112.dp
+@@ -60,10 +59,6 @@
+         Panel.Typing -> TypingBox(vm)
+         is Panel.Ask -> {
+             SheetTitle(panel.pending.question)
+-            if (panel.pending.slot == Slot.DURATION) {
+-                Spacer(Modifier.height(8.dp))
+-                ConnectedGroup(DurationChoice.entries, selected = null, onSelect = { vm.submit(it.label) })
+-            }
+         }
+         is Panel.Propose -> {
+             SheetTitle(panel.proposal.summary)
+
+--- a/app/src/test/kotlin/sched/app/LogicChecks.kt	2026-12-07 15:34:26.006198435 +0100
++++ b/app/src/test/kotlin/sched/app/LogicChecks.kt	2026-12-07 23:39:12.547843608 +0100
+@@ -151,7 +151,6 @@
+         eq(RepeatChoice.of(appt.copy(recurrence = Recurrence(Freq.DAILY))), RepeatChoice.DAILY)
+         eq(RepeatChoice.NEVER.recurrence(tue), null)
+         eq(GapChoice.of(15), GapChoice.FIFTEEN); eq(GapChoice.of(7), GapChoice.TEN); eq(GapChoice.FIVE.label, "5 min")
+-        eq(DurationChoice.HOUR.label, "1 hour")
+     }
+     check("settings: the model builds core settings and the sleep window from the store") {
+         val store = object : SettingsStore {
+@@ -187,12 +186,19 @@
+         val no = a.submit("no", panel)!!; eq(no.panel, Panel.None); eq(repo.all().size, 1)
+         val yes = a.submit("yes", panel)!!; check2(yes.undo != null, "confirmed"); eq(repo.all().size, 2)
+     }
+-    check("assistant: a missing duration is asked for, and the answer completes the task") {
++    check("assistant: a task with no length is saved at once, with undo and the default length") {
+         val (repo, _, a) = env()
+-        val ask = a.submit("Clean the kitchen", Panel.None)!!.panel as Panel.Ask
+-        eq(ask.pending.slot, Slot.DURATION)
+-        val done = a.submit(DurationChoice.HALF.label, ask)!!
+-        check2(done.panel is Panel.Propose || done.undo != null, "placed or proposed")
++        val p = a.submit("Clean the kitchen", Panel.None)!!
++        check2(p.undo != null, "saved, undo offered"); eq(p.panel, Panel.None)
++        val item = repo.all().single()
++        eq(java.time.Duration.between(item.start, item.end), java.time.Duration.ofMinutes(15))
++    }
++    check("assistant: a missing time is asked for, and the answer completes the reminder") {
++        val (repo, _, a) = env()
++        val ask = a.submit("remind me to buy groceries", Panel.None)!!.panel as Panel.Ask
++        eq(ask.pending.slot, Slot.WHEN)
++        val done = a.submit("tomorrow at 5 pm", ask)!!
++        check2(done.undo != null, "saved"); eq(repo.all().size, 1)
+     }
+     check("assistant: edit actions - done, move, details with undo") {
+         val (repo, svc, a) = env()
+
+--- a/core/src/main/kotlin/sched/core/Parser.kt	2026-12-07 15:34:26.006357650 +0100
++++ b/core/src/main/kotlin/sched/core/Parser.kt	2026-12-07 23:37:34.828391077 +0100
+@@ -6,7 +6,7 @@
+ import java.time.temporal.TemporalAdjusters
+ 
+ /** What the parser can still be missing before a command can be acted on. */
+-enum class Slot { TITLE, TARGET, WHEN, TIME, DURATION }
++enum class Slot { TITLE, TARGET, WHEN, TIME }
+ 
+ enum class QueryScope { SCHEDULE, PENDING_TASKS }
+ 
+@@ -26,7 +26,6 @@
+     ) : Command {
+         override fun missing() = buildList {
+             if (title.isBlank()) add(Slot.TITLE)
+-            if (duration == null) add(Slot.DURATION)
+             if (recurrence != null && at.time == null) add(Slot.TIME)
+         }
+     }
+@@ -114,7 +113,6 @@
+             is Command.CreateAppointment -> cmd.copy(at = cmd.at.merge(at), duration = cmd.duration ?: dur)
+             is Command.CreateTask -> cmd.copy(
+                 title = if (slot == Slot.TITLE) text else cmd.title,
+-                duration = if (slot == Slot.DURATION) dur ?: cmd.duration else cmd.duration,
+                 at = cmd.at.merge(at).takeIf { slot == Slot.TIME || slot == Slot.WHEN } ?: cmd.at,
+             )
+             is Command.AddReminder -> cmd.copy(
+
+--- a/core/src/main/kotlin/sched/core/Ports.kt	2026-12-07 15:34:26.006357650 +0100
++++ b/core/src/main/kotlin/sched/core/Ports.kt	2026-12-07 23:37:28.649087378 +0100
+@@ -82,6 +82,8 @@
+     /** For deadline tasks the search runs up to the deadline, but at most this far. */
+     val maxDeadlineSearch: Duration = Duration.ofDays(30),
+     val defaultAppointment: Duration = Duration.ofMinutes(60),
++    /** Length given to a task when the person did not say one. Fixed on purpose: never asked, never a setting. */
++    val defaultTask: Duration = Duration.ofMinutes(15),
+     val appointmentReminderMinutes: Int = 10,
+     val deadlineWarning: Duration = Duration.ofHours(2),
+     val quietFrom: LocalTime? = LocalTime.of(22, 0),
+
+--- a/core/src/main/kotlin/sched/core/ScheduleService.kt	2026-12-07 15:34:26.006357650 +0100
++++ b/core/src/main/kotlin/sched/core/ScheduleService.kt	2026-12-07 23:37:34.830388909 +0100
+@@ -64,7 +64,8 @@
+         handle(parser.answer(pending.command, pending.slot, text, clock.now()))
+ 
+     fun handle(cmd: Command, chosen: Item? = null, extended: Boolean = false): Outcome {
+-        val (c, notes) = withLearnedDefaults(cmd)
++        val (learned, notes) = withLearnedDefaults(cmd)
++        val c = withDefaultLength(learned)
+         c.missing().firstOrNull()?.let { return Outcome.NeedInfo(c, it, question(it)) }
+         return when (c) {
+             is Command.CreateAppointment -> createAppointment(c)
+@@ -173,8 +174,8 @@
+             is Placement.Failed -> p.outcome
+             is Placement.At -> {
+                 val item = newItem(Kind.TASK, c.title, p.range.start, p.range.end, estimate = dur, deadline = deadline)
+-                // Flexible tasks are always confirmed: the user never gets a time they haven't seen.
+-                Outcome.Proposed(Proposal("Schedule: ${Fmt.describe(item)}", listOf(Change(null, item)), true, emptyList(), notes))
++                // Saved straight away; the line shown afterwards says when it landed, and Undo is one tap.
++                propose(Proposal("Schedule: ${Fmt.describe(item)}", listOf(Change(null, item)), false, emptyList(), notes))
+             }
+         }
+     }
+@@ -349,11 +350,15 @@
+         if (past.size < 2) return cmd to emptyList()
+         val avg = past.map { it.estimate!!.toMinutes() }.average()
+         val minutes = (Math.round(avg / 5.0) * 5).coerceAtLeast(5)
+-        return cmd.copy(duration = Duration.ofMinutes(minutes)) to listOf("Using your usual duration: ${Fmt.dur(Duration.ofMinutes(minutes))}.")
++        val usual = Duration.ofMinutes(minutes)
++        return cmd.copy(duration = usual) to if (usual == settings.defaultTask) emptyList() else listOf("Using your usual duration: ${Fmt.dur(usual)}.")
+     }
+ 
++    /** A task whose length was not said gets the fixed default. It is never asked about. */
++    private fun withDefaultLength(cmd: Command): Command =
++        if (cmd is Command.CreateTask && cmd.duration == null) cmd.copy(duration = settings.defaultTask) else cmd
++
+     private fun question(slot: Slot) = when (slot) {
+-        Slot.DURATION -> "How long will it take?"
+         Slot.WHEN -> "When?"
+         Slot.TIME -> "At what time?"
+         Slot.TITLE -> "What is it called?"
+
+--- a/core/src/test/kotlin/sched/core/AllChecks.kt	2026-12-07 15:34:26.006617044 +0100
++++ b/core/src/test/kotlin/sched/core/AllChecks.kt	2026-12-07 23:38:50.717558806 +0100
+@@ -39,6 +39,10 @@
+         Item(kind = Kind.TASK, title = title, start = start, end = start?.plusMinutes(minutes), estimate = mins(minutes), status = status))
+ }
+ 
++/** The item a flexible task was saved as (flexible tasks are saved at once; there is no confirm step). */
++private fun Outcome.saved(): Item =
++    (this as? Outcome.Applied)?.changes?.single()?.after ?: throw AssertionError("expected a saved item but was $this")
++
+ private inline fun <reified T> Outcome.expect(): T {
+     if (this !is T) throw AssertionError("expected ${T::class.simpleName} but was $this")
+     return this
+@@ -65,9 +69,9 @@
+     check("parse: Mark shopping as completed") {
+         eq(parser.parse("Mark shopping as completed.", NOW), Command.Complete("shopping"))
+     }
+-    check("parse: Clean the kitchen (asks duration)") {
++    check("parse: Clean the kitchen (no length said: nothing is missing, length stays unset)") {
+         val c = parser.parse("Clean the kitchen.", NOW) as Command.CreateTask
+-        eq(c.title, "Clean the kitchen"); eq(c.missing(), listOf(Slot.DURATION)); eq(c.at.isEmpty, true)
++        eq(c.title, "Clean the kitchen"); eq(c.missing(), emptyList()); eq(c.duration, null); eq(c.at.isEmpty, true)
+     }
+     check("parse: duration in the same sentence") {
+         val c = parser.parse("Clean the kitchen for 30 minutes", NOW) as Command.CreateTask
+@@ -140,10 +144,6 @@
+         eq(parser.parse("Add a dentist appointment for tomorrow at 2:30 p.m.", NOW).let { (it as Command.CreateAppointment).at }, When(D(8), T(14, 30)))
+     }
+     check("parse: answers to clarification questions") {
+-        val c = parser.parse("Clean the kitchen", NOW)
+-        eq((parser.answer(c, Slot.DURATION, "about 30 minutes", NOW) as Command.CreateTask).duration, mins(30))
+-        eq((parser.answer(c, Slot.DURATION, "45", NOW) as Command.CreateTask).duration, mins(45))
+-        eq((parser.answer(c, Slot.DURATION, "an hour and a half", NOW) as Command.CreateTask).duration, mins(90))
+         val r = parser.parse("remind me to buy groceries", NOW)
+         val filled = parser.answer(r, Slot.WHEN, "tomorrow at 5 pm", NOW) as Command.AddReminder
+         eq(filled.missing(), emptyList()); eq(filled.at, When(D(8), T(17)))
+@@ -165,42 +165,58 @@
+     }
+ 
+     // ------------------------------------------------------------------ the brief's example flow
+-    check("flow: 'Clean the kitchen' -> asks duration -> proposes slot -> confirm creates it") {
++    check("flow: 'Clean the kitchen' is saved at once with the fixed 15 min, no questions, undo removes it") {
++        val e = Env()
++        val a = e.svc.say("Clean the kitchen.").expect<Outcome.Applied>()
++        val item = e.repo.all().single()
++        eq(item.title, "Clean the kitchen")
++        eq(item.start, dt(7, 8, 15)); eq(item.end, dt(7, 8, 30))            // 15 min lead time, 15 min default length
++        eq(e.changes.size, 1)
++        e.svc.undo(a)
++        eq(e.repo.all().size, 0)
++    }
++    check("flow: a length that was said is used, not the default") {
++        val e = Env()
++        e.svc.say("Clean the kitchen for 45 minutes").expect<Outcome.Applied>()
++        eq(e.repo.all().single().let { it.end!!.let { end -> java.time.Duration.between(it.start, end) } }, mins(45))
++    }
++    check("flow: 'call mom at 4pm for half an hour' keeps the time and the length") {
++        val e = Env()
++        e.svc.say("call mom at 4pm for half an hour").expect<Outcome.Applied>()
++        val it = e.repo.all().single()
++        eq(it.start, dt(7, 16, 0)); eq(it.end, dt(7, 16, 30))
++    }
++    check("flow: 'call mom at 4pm' keeps the time and gets the default length") {
+         val e = Env()
+-        val q = e.svc.say("Clean the kitchen.").expect<Outcome.NeedInfo>()
+-        eq(q.slot, Slot.DURATION); eq(q.question, "How long will it take?")
+-        val p = e.svc.reply(q, "about 30 minutes").expect<Outcome.Proposed>()
+-        val item = p.proposal.changes.single().after!!
+-        eq(item.start, dt(7, 8, 15)); eq(item.end, dt(7, 8, 45))            // 15 min lead time, never "right now"
+-        eq(e.repo.all().size, 0)                                           // nothing saved before confirmation
+-        e.svc.commit(p.proposal)
+-        eq(e.repo.all().single().title, "Clean the kitchen"); eq(e.changes.size, 1)
++        e.svc.say("call mom at 4pm").expect<Outcome.Applied>()
++        val it = e.repo.all().single()
++        eq(it.start, dt(7, 16, 0)); eq(it.end, dt(7, 16, 15))
+     }
+ 
+     // ------------------------------------------------------------------ scheduling rules
+     check("slots: skip existing appointments, keep a buffer") {
+         val e = Env(); e.appt("Meeting", dt(7, 8), 60)
+-        val p = e.svc.say("clean the kitchen for 30 minutes").expect<Outcome.Proposed>()
+-        eq(p.proposal.changes.single().after!!.start, dt(7, 9, 15))        // 09:00 end + 10 min buffer, rounded to 15
++        val p = e.svc.say("clean the kitchen for 30 minutes").saved()
++        eq(p.start, dt(7, 9, 15))        // 09:00 end + 10 min buffer, rounded to 15
+     }
+     check("slots: never inside sleep, rolls to morning") {
+         val e = Env(FixedClock(dt(7, 22, 45)))
+-        val p = e.svc.say("read for 30 minutes").expect<Outcome.Proposed>()
+-        eq(p.proposal.changes.single().after!!.start, dt(8, 7, 0))
++        val p = e.svc.say("read for 30 minutes").saved()
++        eq(p.start, dt(8, 7, 0))
+     }
+     check("slots: never in the past, never overlapping (property)") {
+         val e = Env(); e.appt("A", dt(7, 9), 45); e.appt("B", dt(7, 11), 120); e.busy += TimeRange(dt(7, 14), dt(7, 15))
+         val taken = mutableListOf<TimeRange>()
+         repeat(6) { i ->
+             e.clock.current = NOW.plusMinutes(7L * i)
+-            val p = e.svc.say("task number $i for 40 minutes").expect<Outcome.Proposed>()
+-            val it = p.proposal.changes.single().after!!
++            val p = e.svc.say("task number $i for 40 minutes").saved()
++            val it = p
+             val r = TimeRange(it.start!!, it.end!!)
+             isTrue(!r.start.isBefore(e.clock.current), "in the past: $r")
+-            for (x in e.repo.all()) isTrue(!TimeRange(x.start!!, x.end!!).overlaps(r), "overlaps ${x.title}")
++            for (x in e.repo.all().filter { o -> o.id != it.id }) isTrue(!TimeRange(x.start!!, x.end!!).overlaps(r), "overlaps ${x.title}")
+             isTrue(!e.busy.any { it.overlaps(r) }, "overlaps calendar event")
+             isTrue(r.duration == mins(40), "split or resized")
+-            e.svc.commit(p.proposal); taken += r
++            taken += r
+         }
+     }
+     check("slots: tasks are never split; too long for any gap -> no slot") {
+@@ -212,13 +228,13 @@
+         val e = Env(); e.busy += TimeRange(dt(7, 8), dt(8, 9))
+         e.svc.say("clean for 30 minutes").expect<Outcome.NoSlot>().also { eq(it.canExtend, true) }
+         val c = parser.parse("clean for 30 minutes", NOW)
+-        val p = e.svc.handle(c, extended = true).expect<Outcome.Proposed>()
+-        isTrue(p.proposal.changes.single().after!!.start!!.isAfter(dt(8, 9)), "should land after the busy block")
++        val p = e.svc.handle(c, extended = true).saved()
++        isTrue(p.start!!.isAfter(dt(8, 9)), "should land after the busy block")
+     }
+     check("slots: respects deadline, explains when impossible") {
+         val e = Env()
+-        val ok = e.svc.say("finish report by tomorrow at 5 pm for 2 hours").expect<Outcome.Proposed>()
+-        isTrue(!ok.proposal.changes.single().after!!.end!!.isAfter(dt(8, 17)), "past deadline")
++        val ok = e.svc.say("finish report by tomorrow at 5 pm for 2 hours").saved()
++        isTrue(!ok.end!!.isAfter(dt(8, 17)), "past deadline")
+         val tight = e.svc.say("finish report by today at 8:30 am for 30 minutes").expect<Outcome.NoSlot>()
+         eq(tight.canExtend, false); isTrue(tight.reason.contains("deadline"), tight.reason)
+         e.svc.say("finish report by today at 7 am for 30 minutes").expect<Outcome.Invalid>()
+@@ -226,19 +242,19 @@
+     check("slots: deadline search can reach beyond 24 h; blocked periods respected") {
+         val s = Settings(blocked = Settings().blocked + WeeklyBlock(DayOfWeek.values().toSet(), T(8), T(18), "Work"))
+         val e = Env(settings = s)
+-        val p = e.svc.say("tax return by friday for 2 hours").expect<Outcome.Proposed>()
+-        eq(p.proposal.changes.single().after!!.start, dt(7, 18, 0))
++        val p = e.svc.say("tax return by friday for 2 hours").saved()
++        eq(p.start, dt(7, 18, 0))
+     }
+     check("slots: daily cap protects free time") {
+         val e = Env(settings = Settings(dailyCap = Duration.ofHours(2)))
+         e.appt("Long", dt(7, 9), 90)
+-        val p = e.svc.say("clean for 45 minutes").expect<Outcome.Proposed>()
+-        eq(p.proposal.changes.single().after!!.start!!.toLocalDate(), D(8))
++        val p = e.svc.say("clean for 45 minutes").saved()
++        eq(p.start!!.toLocalDate(), D(8))
+     }
+     check("slots: learned duration after two similar tasks") {
+         val e = Env(); e.task("Clean the kitchen", dt(6, 9), 30, Status.DONE); e.task("clean the kitchen", dt(5, 9), 40, Status.DONE)
+-        val p = e.svc.say("Clean the kitchen").expect<Outcome.Proposed>()
+-        eq(p.proposal.changes.single().after!!.estimate, mins(35)); isTrue(p.proposal.notes.isNotEmpty(), "note missing")
++        val p = e.svc.say("Clean the kitchen").saved()
++        eq(p.estimate, mins(35))
+     }
+ 
+     // ------------------------------------------------------------------ confirmation rules
+@@ -264,7 +280,7 @@
+     }
+     check("confirm: existing appointment is never moved to make room") {
+         val e = Env(); val a = e.appt("Meeting", dt(7, 9), 60)
+-        e.svc.say("clean for 30 minutes").expect<Outcome.Proposed>()
++        e.svc.say("clean for 30 minutes").expect<Outcome.Applied>()
+         eq(e.repo.get(a.id)!!.start, dt(7, 9))
+     }
+     check("confirm: past times rejected") {

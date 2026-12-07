@@ -6,7 +6,7 @@ import java.time.LocalDateTime
 import java.time.temporal.TemporalAdjusters
 
 /** What the parser can still be missing before a command can be acted on. */
-enum class Slot { TITLE, TARGET, WHEN, TIME, DURATION }
+enum class Slot { TITLE, TARGET, WHEN, TIME }
 
 enum class QueryScope { SCHEDULE, PENDING_TASKS }
 
@@ -26,7 +26,6 @@ sealed interface Command {
     ) : Command {
         override fun missing() = buildList {
             if (title.isBlank()) add(Slot.TITLE)
-            if (duration == null) add(Slot.DURATION)
             if (recurrence != null && at.time == null) add(Slot.TIME)
         }
     }
@@ -114,7 +113,6 @@ class Parser {
             is Command.CreateAppointment -> cmd.copy(at = cmd.at.merge(at), duration = cmd.duration ?: dur)
             is Command.CreateTask -> cmd.copy(
                 title = if (slot == Slot.TITLE) text else cmd.title,
-                duration = if (slot == Slot.DURATION) dur ?: cmd.duration else cmd.duration,
                 at = cmd.at.merge(at).takeIf { slot == Slot.TIME || slot == Slot.WHEN } ?: cmd.at,
             )
             is Command.AddReminder -> cmd.copy(

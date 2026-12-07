@@ -151,7 +151,6 @@ END:VCALENDAR"""
         eq(RepeatChoice.of(appt.copy(recurrence = Recurrence(Freq.DAILY))), RepeatChoice.DAILY)
         eq(RepeatChoice.NEVER.recurrence(tue), null)
         eq(GapChoice.of(15), GapChoice.FIFTEEN); eq(GapChoice.of(7), GapChoice.TEN); eq(GapChoice.FIVE.label, "5 min")
-        eq(DurationChoice.HOUR.label, "1 hour")
     }
     check("settings: the model builds core settings and the sleep window from the store") {
         val store = object : SettingsStore {
@@ -187,12 +186,19 @@ END:VCALENDAR"""
         val no = a.submit("no", panel)!!; eq(no.panel, Panel.None); eq(repo.all().size, 1)
         val yes = a.submit("yes", panel)!!; check2(yes.undo != null, "confirmed"); eq(repo.all().size, 2)
     }
-    check("assistant: a missing duration is asked for, and the answer completes the task") {
+    check("assistant: a task with no length is saved at once, with undo and the default length") {
         val (repo, _, a) = env()
-        val ask = a.submit("Clean the kitchen", Panel.None)!!.panel as Panel.Ask
-        eq(ask.pending.slot, Slot.DURATION)
-        val done = a.submit(DurationChoice.HALF.label, ask)!!
-        check2(done.panel is Panel.Propose || done.undo != null, "placed or proposed")
+        val p = a.submit("Clean the kitchen", Panel.None)!!
+        check2(p.undo != null, "saved, undo offered"); eq(p.panel, Panel.None)
+        val item = repo.all().single()
+        eq(java.time.Duration.between(item.start, item.end), java.time.Duration.ofMinutes(15))
+    }
+    check("assistant: a missing time is asked for, and the answer completes the reminder") {
+        val (repo, _, a) = env()
+        val ask = a.submit("remind me to buy groceries", Panel.None)!!.panel as Panel.Ask
+        eq(ask.pending.slot, Slot.WHEN)
+        val done = a.submit("tomorrow at 5 pm", ask)!!
+        check2(done.undo != null, "saved"); eq(repo.all().size, 1)
     }
     check("assistant: edit actions - done, move, details with undo") {
         val (repo, svc, a) = env()

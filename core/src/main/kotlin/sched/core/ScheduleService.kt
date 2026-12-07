@@ -64,7 +64,8 @@ class ScheduleService(
         handle(parser.answer(pending.command, pending.slot, text, clock.now()))
 
     fun handle(cmd: Command, chosen: Item? = null, extended: Boolean = false): Outcome {
-        val (c, notes) = withLearnedDefaults(cmd)
+        val (learned, notes) = withLearnedDefaults(cmd)
+        val c = withDefaultLength(learned)
         c.missing().firstOrNull()?.let { return Outcome.NeedInfo(c, it, question(it)) }
         return when (c) {
             is Command.CreateAppointment -> createAppointment(c)
@@ -173,8 +174,8 @@ class ScheduleService(
             is Placement.Failed -> p.outcome
             is Placement.At -> {
                 val item = newItem(Kind.TASK, c.title, p.range.start, p.range.end, estimate = dur, deadline = deadline)
-                // Flexible tasks are always confirmed: the user never gets a time they haven't seen.
-                Outcome.Proposed(Proposal("Schedule: ${Fmt.describe(item)}", listOf(Change(null, item)), true, emptyList(), notes))
+                // Saved straight away; the line shown afterwards says when it landed, and Undo is one tap.
+                propose(Proposal("Schedule: ${Fmt.describe(item)}", listOf(Change(null, item)), false, emptyList(), notes))
             }
         }
     }
@@ -349,11 +350,15 @@ class ScheduleService(
         if (past.size < 2) return cmd to emptyList()
         val avg = past.map { it.estimate!!.toMinutes() }.average()
         val minutes = (Math.round(avg / 5.0) * 5).coerceAtLeast(5)
-        return cmd.copy(duration = Duration.ofMinutes(minutes)) to listOf("Using your usual duration: ${Fmt.dur(Duration.ofMinutes(minutes))}.")
+        val usual = Duration.ofMinutes(minutes)
+        return cmd.copy(duration = usual) to if (usual == settings.defaultTask) emptyList() else listOf("Using your usual duration: ${Fmt.dur(usual)}.")
     }
 
+    /** A task whose length was not said gets the fixed default. It is never asked about. */
+    private fun withDefaultLength(cmd: Command): Command =
+        if (cmd is Command.CreateTask && cmd.duration == null) cmd.copy(duration = settings.defaultTask) else cmd
+
     private fun question(slot: Slot) = when (slot) {
-        Slot.DURATION -> "How long will it take?"
         Slot.WHEN -> "When?"
         Slot.TIME -> "At what time?"
         Slot.TITLE -> "What is it called?"
