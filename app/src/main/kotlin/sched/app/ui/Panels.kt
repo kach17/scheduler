@@ -3,8 +3,6 @@
 package sched.app.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CornerSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -18,6 +16,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import sched.app.presentation.*
+import sched.core.Kind
 import sched.core.MissedAction
 import sched.core.Occurrence
 import sched.core.Slot
@@ -34,23 +33,23 @@ private const val MAX_ROWS = 6
 fun PanelHost(vm: MainViewModel, panel: Panel, modifier: Modifier = Modifier) {
     when (panel) {
         Panel.None -> {}
-        is Panel.Edit -> ModalBottomSheet(onDismissRequest = vm::dismiss) { EditContent(vm, panel.occ) }
-        is Panel.EditMore -> ModalBottomSheet(onDismissRequest = vm::dismiss) { EditMoreContent(vm, panel.occ) }
+        is Panel.Edit -> ModalSheet(onDismiss = vm::dismiss) { EditContent(vm, panel.occ) }
+        is Panel.EditMore -> ModalSheet(onDismiss = vm::dismiss) { EditMoreContent(vm, panel.occ) }
         else -> CaptureSheet(modifier, bottom = if (panel is Panel.Typing) 16.dp else TOOLBAR_ZONE, ime = panel is Panel.Typing) { CaptureContent(vm, panel) }
     }
 }
 
 @Composable
 private fun CaptureSheet(modifier: Modifier, bottom: Dp, ime: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    val big = MaterialTheme.shapes.extraLarge
     Surface(
         modifier.fillMaxWidth().then(if (ime) Modifier.imePadding() else Modifier),
-        shape = RoundedCornerShape(topStart = big.topStart, topEnd = big.topEnd, bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)),
-        color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 6.dp,
+        shape = sheetTopShape(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shadowElevation = 6.dp,
     ) {
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = bottom)) {
+        Column {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BottomSheetDefaults.DragHandle() }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+            SheetBody(bottom = bottom, content = content)
         }
     }
 }
@@ -123,14 +122,22 @@ private fun Warning(text: String) {
     }
 }
 
-// ---------------------------------------------------------------------- edit (modal sheets)
+// ---------------------------------------------------------------------- modal sheets (Edit, EditMore, Gap, Import)
 
 @Composable
-private fun EditContent(vm: MainViewModel, occ: Occurrence) = SheetBody {
+private fun EditContent(vm: MainViewModel, occ: Occurrence) {
+    val start = occ.range.start.toLocalTime().toString().take(5)
+    val time = if (occ.item.kind == Kind.REMINDER) start else "$start – ${occ.range.end.toLocalTime().toString().take(5)}"
     SheetTitle(occ.item.title.ifBlank { Texts.UNTITLED })
-    SheetText(occ.range.start.toLocalTime().toString().take(5))
+    SheetText(time)
+    ListRow(
+        Texts.MORE_OPTIONS,
+        first = true,
+        last = true,
+        onClick = { vm.openEditMore(occ) },
+        trailing = { ChevronGlyph(MaterialTheme.colorScheme.onSurfaceVariant) },
+    )
     ActionRow(Act(Texts.DONE, { vm.editDone(occ.item) }, primary = true), Act(Texts.MOVE, { vm.editMove(occ.item) }))
-    ActionButton(Texts.MORE_OPTIONS, false, { vm.openEditMore(occ) }, Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -138,19 +145,40 @@ private fun EditMoreContent(vm: MainViewModel, occ: Occurrence) {
     val item = occ.item
     var repeat by remember { mutableStateOf(RepeatChoice.of(item)) }
     var remind by remember { mutableStateOf(RemindChoice.of(item)) }
-    SheetBody {
-        SheetTitle(item.title.ifBlank { Texts.UNTITLED })
+    SheetTitle(item.title.ifBlank { Texts.UNTITLED })
+    Spacer(Modifier.height(8.dp))
+    SheetLabel(Texts.REPEAT)
+    ConnectedGroup(RepeatChoice.entries, repeat, { repeat = it })
+    Spacer(Modifier.height(8.dp))
+    SheetLabel(Texts.REMIND_ME)
+    ConnectedGroup(RemindChoice.entries, remind, { remind = it })
+    ActionRow(
+        Act(Texts.DELETE, { vm.editDelete(item) }, weight = 2f, destructive = true),
+        Act(Texts.SAVE, { vm.saveDetails(item, repeat, remind) }, weight = 3f, primary = true),
+    )
+}
+
+@Composable
+fun GapSheet(current: GapChoice, onSelect: (GapChoice) -> Unit, onDismiss: () -> Unit) {
+    ModalSheet(onDismiss = onDismiss) {
+        var chosen by remember { mutableStateOf(current) }
+        SheetTitle(Texts.GAP_TITLE)
+        SheetText(Texts.GAP_HELP)
         Spacer(Modifier.height(8.dp))
-        SheetLabel(Texts.REPEAT)
-        ConnectedGroup(RepeatChoice.entries, repeat, { repeat = it })
+        ConnectedGroup(GapChoice.entries, chosen, { chosen = it })
+        ActionRow(Act(Texts.DONE, { onSelect(chosen); onDismiss() }, primary = true))
+    }
+}
+
+@Composable
+fun ImportSheet(preview: ImportPreview, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    ModalSheet(onDismiss = onDismiss) {
+        SheetTitle(Texts.IMPORT_TITLE)
+        SheetText(preview.fileName)
         Spacer(Modifier.height(8.dp))
-        SheetLabel(Texts.REMIND_ME)
-        ConnectedGroup(RemindChoice.entries, remind, { remind = it })
-        Spacer(Modifier.height(16.dp))
-        ActionButton(Texts.SAVE, true, { vm.saveDetails(item, repeat, remind) }, Modifier.fillMaxWidth())
-        TextButton(onClick = { vm.editDelete(item) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text(Texts.DELETE, color = MaterialTheme.colorScheme.error)
-        }
+        ListRow(Texts.newEvents(preview.fresh.size), first = true, last = true, supporting = if (preview.duplicates > 0) Texts.alreadyHere(preview.duplicates) else null)
+        if (preview.fresh.isNotEmpty()) ActionRow(Act(Texts.CANCEL, onDismiss, 2f), Act(Texts.addCount(preview.fresh.size), onConfirm, 3f, primary = true))
+        else ActionRow(Act(Texts.CANCEL, onDismiss))
     }
 }
 

@@ -1,9 +1,10 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
 package sched.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -48,7 +49,7 @@ fun ListRow(
     supporting: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null,
 ) {
     val big = MaterialTheme.shapes.large
-    val small = RoundedCornerShape(4.dp)
+    val small = MaterialTheme.shapes.extraSmall
     val shape = RoundedCornerShape(
         topStart = if (first) big.topStart else small.topStart, topEnd = if (first) big.topEnd else small.topEnd,
         bottomStart = if (last) big.bottomStart else small.bottomStart, bottomEnd = if (last) big.bottomEnd else small.bottomEnd,
@@ -74,12 +75,30 @@ fun ListRow(
 @Composable fun SheetText(t: String) = Text(t, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
 @Composable fun SheetLabel(t: String) = Text(t, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
 
-/** Full-size action button (56 dp), the main one filled and the rest tonal. Corners come from the theme. */
+/** Full-size action button (56 dp), using Material 3 Expressive pill shapes and theme colours. */
 @Composable
-fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ActionButton(
+    label: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    destructive: Boolean = false,
+) {
     val m = modifier.heightIn(min = 56.dp)
-    if (primary) Button(onClick = onClick, modifier = m, shape = MaterialTheme.shapes.large) { Text(label, maxLines = 1) }
-    else FilledTonalButton(onClick = onClick, modifier = m, shape = MaterialTheme.shapes.large) { Text(label, maxLines = 1) }
+    val shapes = ButtonDefaults.shapes()
+    when {
+        primary -> Button(onClick = onClick, modifier = m, shapes = shapes) { Text(label, maxLines = 1) }
+        destructive -> FilledTonalButton(
+            onClick = onClick,
+            modifier = m,
+            shapes = shapes,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ),
+        ) { Text(label, maxLines = 1) }
+        else -> FilledTonalButton(onClick = onClick, modifier = m, shapes = shapes) { Text(label, maxLines = 1) }
+    }
 }
 
 @Composable
@@ -113,19 +132,44 @@ fun BellGlyph(color: Color, size: Dp = 24.dp) = Canvas(Modifier.size(size)) {
     drawLine(color, Offset(w * 0.42f, h * 0.86f), Offset(w * 0.58f, h * 0.86f), sw, StrokeCap.Round)
 }
 
+/** Top-rounded sheet shape shared by modal and capture sheets. */
+@Composable
+fun sheetTopShape(): Shape {
+    val big = MaterialTheme.shapes.extraLarge
+    return RoundedCornerShape(
+        topStart = big.topStart,
+        topEnd = big.topEnd,
+        bottomStart = CornerSize(0.dp),
+        bottomEnd = CornerSize(0.dp),
+    )
+}
+
 /** The padded, spaced column every sheet body uses, so spacing is decided once. */
 @Composable
-fun SheetBody(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
-    Column(modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+fun SheetBody(bottom: Dp = 24.dp, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Column(modifier.padding(start = 24.dp, end = 24.dp, bottom = bottom), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 
-/** A row of action buttons sized by weight, with a gap above it. The first is the main one unless told otherwise. */
-data class Act(val label: String, val onClick: () -> Unit, val weight: Float = 1f, val primary: Boolean = false)
+/** Shared modal bottom sheet so Edit, EditMore, Gap and Import match Capture sheets identically. */
+@Composable
+fun ModalSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = sheetTopShape(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+    ) {
+        SheetBody(content = content)
+    }
+}
+
+/** A row of action buttons sized by weight, with a gap above it. */
+data class Act(val label: String, val onClick: () -> Unit, val weight: Float = 1f, val primary: Boolean = false, val destructive: Boolean = false)
 
 @Composable
 fun ActionRow(vararg acts: Act, modifier: Modifier = Modifier) {
     Spacer(Modifier.height(8.dp))
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        acts.forEach { ActionButton(it.label, it.primary, it.onClick, Modifier.weight(it.weight)) }
+        acts.forEach { ActionButton(it.label, it.primary, it.onClick, Modifier.weight(it.weight), destructive = it.destructive) }
     }
 }
 

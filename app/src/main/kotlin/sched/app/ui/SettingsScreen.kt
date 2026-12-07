@@ -14,9 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import sched.app.presentation.GapChoice
 import sched.app.presentation.Texts
 import java.time.LocalTime
+
+private enum class DayRow { SLEEP, GAP }
 
 /** Four rows, on purpose: every extra setting is another decision. */
 @Composable
@@ -37,11 +38,20 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onPickFile: () -> Unit
                 Text(Texts.SETTINGS, style = MaterialTheme.typography.headlineSmall)
             }
             SectionLabel(Texts.SECTION_DAY)
-            ListRow(Texts.SLEEP, first = true, last = false, onClick = { pendingFrom = st.sleepFrom; sleepStep = 1 },
-                trailing = { TrailingText("${fmt(st.sleepFrom)} – ${fmt(st.sleepTo)}") })
-            Spacer(Modifier.height(2.dp))
-            ListRow(Texts.GAP_TITLE, first = false, last = true, onClick = { sheet = "gap" },
-                trailing = { TrailingText(st.gap.label) })
+            SegmentedList(DayRow.entries) { row, first, last ->
+                when (row) {
+                    DayRow.SLEEP -> ListRow(
+                        Texts.SLEEP, first, last,
+                        onClick = { pendingFrom = st.sleepFrom; sleepStep = 1 },
+                        trailing = { TrailingText("${fmt(st.sleepFrom)} – ${fmt(st.sleepTo)}") },
+                    )
+                    DayRow.GAP -> ListRow(
+                        Texts.GAP_TITLE, first, last,
+                        onClick = { sheet = "gap" },
+                        trailing = { TrailingText(st.gap.label) },
+                    )
+                }
+            }
             SectionLabel(Texts.SECTION_VOICE)
             ListRow(Texts.SPOKEN_REPLIES, first = true, last = true, supporting = Texts.SPOKEN_REPLIES_HELP,
                 trailing = {
@@ -56,19 +66,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onPickFile: () -> Unit
         }
     }
 
-    if (sheet == "gap") {
-        ModalBottomSheet(onDismissRequest = { sheet = null }) {
-            var chosen by remember { mutableStateOf(st.gap) }
-            SheetBody {
-                SheetTitle(Texts.GAP_TITLE)
-                SheetText(Texts.GAP_HELP)
-                Spacer(Modifier.height(12.dp))
-                ConnectedGroup(GapChoice.entries, chosen, { chosen = it })
-                Spacer(Modifier.height(20.dp))
-                ActionButton(Texts.DONE, true, { vm.setGap(chosen); sheet = null }, Modifier.fillMaxWidth())
-            }
-        }
-    }
+    if (sheet == "gap") GapSheet(st.gap, onSelect = vm::setGap, onDismiss = { sheet = null })
 
     if (sleepStep > 0) {
         val initial = if (sleepStep == 1) st.sleepFrom else st.sleepTo
@@ -87,19 +85,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onPickFile: () -> Unit
         )
     }
 
-    preview?.let { p ->
-        ModalBottomSheet(onDismissRequest = vm::cancelImport) {
-            SheetBody {
-                SheetTitle(Texts.IMPORT_TITLE)
-                SheetText(p.fileName)
-                Spacer(Modifier.height(8.dp))
-                ListRow(Texts.newEvents(p.fresh.size), first = true, last = true, supporting = if (p.duplicates > 0) Texts.alreadyHere(p.duplicates) else null)
-                Spacer(Modifier.height(16.dp))
-                if (p.fresh.isNotEmpty()) ActionRow(Act(Texts.CANCEL, vm::cancelImport, 2f), Act(Texts.addCount(p.fresh.size), vm::confirmImport, 3f, primary = true))
-                else ActionRow(Act(Texts.CANCEL, vm::cancelImport))
-            }
-        }
-    }
+    preview?.let { p -> ImportSheet(p, onConfirm = vm::confirmImport, onDismiss = vm::cancelImport) }
 }
 
 private fun fmt(t: LocalTime) = "%02d:%02d".format(t.hour, t.minute)

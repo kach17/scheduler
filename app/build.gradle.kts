@@ -16,7 +16,16 @@ android {
         versionCode = 1
         versionName = "0.1"
     }
+    signingConfigs {
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes {
+        debug { signingConfig = signingConfigs.getByName("debugConfig") }
         release { isMinifyEnabled = false }
     }
     compileOptions {
@@ -30,12 +39,12 @@ android {
 dependencies {
     implementation(project(":core"))
 
-    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.03.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
-    // Material 3 Expressive (floating toolbar, loading indicator, expressive theme). The BOM maps to 1.4.0, so pin 1.5.0 here.
-    implementation("androidx.compose.material3:material3:1.5.0")
+    // Material 3 Expressive (floating toolbar, loading indicator, expressive theme). Pinned to a 1.5.0 alpha compatible with compileSdk 36.
+    implementation("androidx.compose.material3:material3:1.5.0-alpha15")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
