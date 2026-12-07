@@ -1,0 +1,92 @@
+package sched.app.logic
+
+import sched.core.Occurrence
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+data class DayHeader(val topDp: Float, val date: LocalDate, val title: String)
+data class HourMark(val topDp: Float, val label: String)
+data class PlacedBlock(val occ: Occurrence, val topDp: Float, val heightDp: Float, val lane: Int)
+data class NightBand(val topDp: Float, val heightDp: Float)
+data class Continuous(
+    val headers: List<DayHeader>,
+    val hours: List<HourMark>,
+    val blocks: List<PlacedBlock>,
+    val nights: List<NightBand>,
+    val totalDp: Float,
+    val nowDp: Float,
+)
+
+/**
+ * One continuous vertical timeline across several days. Each day shows only its waking hours
+ * (the sleep gap is a short night band), so scrolling down is simply "later". No day picker needed.
+ * Pure and unit-checked; the UI only draws what this returns.
+ */
+object ContinuousLayout {
+    const val DP_PER_MIN = 1.5f
+    const val HEADER_DP = 56f
+    const val NIGHT_DP = 72f
+    const val MIN_BLOCK_DP = 64f
+    const val BOTTOM_PAD_DP = 24f
+
+    private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+
+    fun title(date: LocalDate, today: LocalDate): String = when (date) {
+        today -> "Today"
+        today.plusDays(1) -> "Tomorrow"
+        else -> dayFmt.format(date)
+    }
+
+    fun build(now: LocalDateTime, entries: List<Occurrence>, days: Int, wake: LocalTime, sleep: LocalTime): Continuous {
+        val today = now.toLocalDate()
+        val wakeMin = wake.hour * 60 + wake.minute
+        var sleepMin = sleep.hour * 60 + sleep.minute
+        if (sleepMin <= wakeMin + 120) sleepMin = 23 * 60          // not a usable sleep window: assume 23:00
+        val nowMin = now.hour * 60 + now.minute
+
+        val headers = ArrayList<DayHeader>(); val hours = ArrayList<HourMark>()
+        val blocks = ArrayList<PlacedBlock>(); val nights = ArrayList<NightBand>()
+        var y = 0f; var nowDp = 0f
+
+        for (i in 0 until days) {
+            val date = today.plusDays(i.toLong())
+            headers.add(DayHeader(y, date, title(date, today))); y += HEADER_DP
+
+            var startMin = wakeMin
+            if (i == 0) startMin = minOf(maxOf(wakeMin, (nowMin - 45) / 15 * 15), sleepMin - 60)
+            val bodyTop = y
+            val bodyH = (sleepMin - startMin) * DP_PER_MIN
+
+            var h = (startMin + 59) / 60 * 60
+            while (h <= sleepMin) { hours.add(HourMark(bodyTop + (h - startMin) * DP_PER_MIN, "%02d:00".format(h / 60))); h += 60 }
+
+            val dayStart = date.atStartOfDay()
+            val laneEnds = ArrayList<Float>()
+            for (o in entries.filter { it.range.start.toLocalDate() == date }.sortedBy { it.range.start }) {
+                val sMin = java.time.Duration.between(dayStart, o.range.start).toMinutes().toInt()
+                val rawEnd = java.time.Duration.between(dayStart, o.range.end).toMinutes().toInt()
+                val eMin = minOf(rawEnd, sleepMin)
+                val zero = rawEnd == sMin
+                if (zero) { if (sMin < startMin || sMin > sleepMin) continue }
+                else if (eMin <= startMin || sMin >= sleepMin) continue
+                val s = maxOf(sMin, startMin)
+                val top = bodyTop + (s - startMin) * DP_PER_MIN
+                val height = maxOf((eMin - s) * DP_PER_MIN, MIN_BLOCK_DP)
+                var lane = laneEnds.indexOfFirst { it <= top }
+                if (lane < 0) { laneEnds.add(top + height); lane = laneEnds.size - 1 } else laneEnds[lane] = top + height
+                blocks.add(PlacedBlock(o, top, height, lane))
+            }
+            if (i == 0) nowDp = bodyTop + minOf(maxOf(nowMin - startMin, 0), sleepMin - startMin) * DP_PER_MIN
+            y = bodyTop + bodyH
+            if (i < days - 1) { nights.add(NightBand(y, NIGHT_DP)); y += NIGHT_DP }
+        }
+        return Continuous(headers, hours, blocks, nights, y + BOTTOM_PAD_DP, nowDp)
+    }
+
+    /** Which day heading applies at this scroll offset. */
+    fun dayAt(c: Continuous, offsetDp: Float): DayHeader =
+        c.headers.lastOrNull { it.topDp <= offsetDp + HEADER_DP } ?: c.headers.first()
+}

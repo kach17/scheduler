@@ -1,0 +1,173 @@
+package sched.app.ui
+
+import android.app.Application
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import sched.app.SchedApp
+import sched.app.platform.Speaker
+import sched.app.platform.SpeechListener
+import sched.app.presentation.*
+import sched.core.*
+import java.time.LocalTime
+
+/**
+ * Thin on purpose. It owns threads, the hold gesture and the screen state; every decision is made by
+ * [Assistant], [SettingsModel], [CalendarImport] and [OutcomePresenter], which have no Android in them.
+ */
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val graph = (app as SchedApp).graph
+    private val assistant = graph.assistant
+    private val settingsModel = graph.settingsModel
+    private val calendarImport = graph.calendarImport
+    private val speech: SpeechInput = SpeechListener(app)
+    private val speaker: SpeechOutput = Speaker(app)
+    private val hold = HoldToTalk()
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state
+    private val _settings = MutableStateFlow(settingsModel.ui())
+    val settings: StateFlow<SettingsUi> = _settings
+    private val _import = MutableStateFlow<ImportPreview?>(null)
+    val importPreview: StateFlow<ImportPreview?> = _import
+
+    val voiceAvailable: Boolean get() = speech.available()
+    val sleepWindow: Pair<LocalTime, LocalTime> get() = settingsModel.sleepWindow()
+
+    // ------------------------------------------------------------------ timeline
+
+    fun refresh() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snap = assistant.snapshot()
+            val now = graph.clock.now()
+            _state.update { it.copy(now = now, entries = snap.entries, waiting = snap.waiting) }
+        }
+    }
+
+    // ------------------------------------------------------------------ voice: hold, speak, let go
+
+    fun holdStart() {
+        speaker.stop()
+        if (!speech.available()) { showNotice(Texts.VOICE_UNAVAILABLE); return }
+        hold.press()
+        _state.update { it.copy(listening = true, heard = "") }
+        speech.start { ev ->
+            when (ev) {
+                SpeechEvent.Started -> {}
+                is SpeechEvent.Partial -> _state.update { it.copy(heard = ev.text) }
+                is SpeechEvent.Final -> { _state.update { it.copy(listening = false, heard = "") }; submit(ev.text, viaVoice = true) }
+                SpeechEvent.NoSpeech -> _state.update { it.copy(listening = false, heard = "") }
+                SpeechEvent.Failed -> { hold.cancel(); _state.update { it.copy(listening = false, heard = "") }; showNotice(Texts.VOICE_FAILED) }
+            }
+        }
+    }
+
+    fun holdEnd() {
+        when (hold.release()) {
+            HoldToTalk.Release.NOT_HELD -> {}
+            HoldToTalk.Release.TOO_SHORT -> { speech.stop(); _state.update { it.copy(listening = false, heard = "") }; showNotice(Texts.HOLD_HINT) }
+            HoldToTalk.Release.SEND -> speech.finish()
+        }
+    }
+
+    // ------------------------------------------------------------------ commands
+
+    fun openTyping() = setPanel(Panel.Typing)
+    fun submit(text: String, viaVoice: Boolean = false) { val ctx = _state.value.panel; run(viaVoice) { assistant.submit(text, ctx) } }
+    fun confirm() { (_state.value.panel as? Panel.Propose)?.let { p -> run { assistant.confirm(p.proposal) } } }
+    fun pick(item: Item) { (_state.value.panel as? Panel.Choose)?.let { c -> run { assistant.pick(c.ambiguous, item) } } }
+    fun extendSearch() = run { assistant.extendSearch() }
+
+    fun dismiss() {
+        assistant.forget(); speech.stop(); speaker.stop(); hold.cancel()
+        _state.update { it.copy(panel = Panel.None, listening = false, heard = "") }
+    }
+
+    fun undo() {
+        val u = _state.value.undo ?: return
+        _state.update { it.copy(undo = null) }
+        viewModelScope.launch(Dispatchers.IO) { assistant.undo(u); refresh() }
+    }
+
+    // ------------------------------------------------------------------ edit and "still on your list"
+
+    fun openEdit(occ: Occurrence) = setPanel(Panel.Edit(occ))
+    fun openEditMore(occ: Occurrence) = setPanel(Panel.EditMore(occ))
+    fun editDone(item: Item) = run { assistant.markDone(item) }
+    fun editDelete(item: Item) = run { assistant.delete(item) }
+    fun editMove(item: Item) = run { assistant.move(item) }
+    fun saveDetails(item: Item, repeat: RepeatChoice, remind: RemindChoice) = run { assistant.saveDetails(item, repeat, remind) }
+
+    fun openMissed() { viewModelScope.launch(Dispatchers.IO) { setPanel(assistant.missedPanel()) } }
+    fun openMissedOne(item: Item) = setPanel(Panel.MissedOne(item))
+    fun resolveMissed(item: Item, action: MissedAction) = run { assistant.resolveMissed(item, action) }
+
+    // ------------------------------------------------------------------ settings and calendar file import
+
+    fun setSleep(from: LocalTime, to: LocalTime) { settingsModel.setSleep(from, to); _settings.value = settingsModel.ui(); refresh() }
+    fun setGap(g: GapChoice) { settingsModel.setGap(g); _settings.value = settingsModel.ui() }
+    fun setSpeakReplies(on: Boolean) { settingsModel.setSpeakReplies(on); _settings.value = settingsModel.ui() }
+
+    /** Reads the chosen .ics file (Android's part) and asks [CalendarImport] what is new. Nothing is added until confirmed. */
+    fun previewImport(resolver: ContentResolver, uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = resolver.query(uri, null, null, null, null)?.use { c ->
+                        val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (i >= 0 && c.moveToFirst()) c.getString(i) else null
+                    } ?: "Calendar file"
+                    val text = resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("empty")
+                    calendarImport.preview(name, text)
+                }
+            }
+            result.onSuccess { _import.value = it }.onFailure { showNotice(Texts.FILE_UNREADABLE) }
+        }
+    }
+
+    fun cancelImport() { _import.value = null }
+
+    fun confirmImport() {
+        val p = _import.value ?: return
+        _import.value = null
+        viewModelScope.launch {
+            val applied = withContext(Dispatchers.IO) { calendarImport.add(p) } ?: return@launch
+            _state.update { it.copy(undo = applied) }
+            refresh()
+        }
+    }
+
+    // ------------------------------------------------------------------ plumbing
+
+    private fun setPanel(p: Panel) = _state.update { it.copy(panel = p) }
+    private fun showNotice(text: String) = setPanel(Panel.Notice(text))
+
+    /** Runs one assistant action off the main thread, shows the result, speaks it only if it came from voice. */
+    private fun run(viaVoice: Boolean = false, block: () -> Presentation?) {
+        viewModelScope.launch {
+            val p = withContext(Dispatchers.IO) { block() } ?: return@launch
+            apply(p, viaVoice)
+            refresh()
+        }
+    }
+
+    private fun apply(p: Presentation, viaVoice: Boolean) {
+        _state.update { it.copy(panel = p.panel, listening = false, heard = "", undo = p.undo ?: it.undo) }
+        p.undo?.let { u -> viewModelScope.launch { delay(UNDO_MS); _state.update { s -> if (s.undo === u) s.copy(undo = null) else s } } }
+        // Spoken replies only after spoken commands, and only if not muted. No offline voice = stay silent; the sheet shows it all.
+        if (viaVoice && settingsModel.speakReplies) p.say?.let { speaker.speak(it) }
+    }
+
+    override fun onCleared() { speech.stop(); speaker.shutdown() }
+
+    private companion object { const val UNDO_MS = 8000L }
+}

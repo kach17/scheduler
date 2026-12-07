@@ -1,0 +1,42 @@
+package sched.app.presentation
+
+import sched.core.Item
+import sched.core.Occurrence
+import sched.core.Outcome
+import sched.core.Proposal
+import java.time.LocalDateTime
+
+/** What the single sheet on the Now screen shows. At most one at a time. Pure data: no Android here. */
+sealed interface Panel {
+    data object None : Panel
+    data object Typing : Panel
+    data class Ask(val pending: Outcome.NeedInfo) : Panel
+    data class Propose(val proposal: Proposal) : Panel
+    data class Choose(val ambiguous: Outcome.Ambiguous) : Panel
+    data class Info(val title: String, val rows: List<InfoRow>) : Panel
+    data class NoSlot(val reason: String, val canExtend: Boolean) : Panel
+    data class Notice(val text: String) : Panel
+    data class Edit(val occ: Occurrence) : Panel
+    data class EditMore(val occ: Occurrence) : Panel
+    data class Missed(val items: List<Item>) : Panel
+    data class MissedOne(val item: Item) : Panel
+}
+
+/** One line of an information sheet: an optional time and the text. */
+data class InfoRow(val time: String?, val text: String)
+
+/** The result of one user action: what to show, what to say aloud (only after a spoken command), what can be undone. */
+data class Presentation(val panel: Panel, val say: String? = null, val undo: Outcome.Applied? = null)
+
+/** Everything the Now screen draws. */
+data class UiState(
+    val now: LocalDateTime = LocalDateTime.now(),
+    val entries: List<Occurrence> = emptyList(),
+    val waiting: Int = 0,
+    val panel: Panel = Panel.None,
+    val undo: Outcome.Applied? = null,
+    /** True only while the mic is held. */
+    val listening: Boolean = false,
+    /** Words recognised so far while the mic is held. */
+    val heard: String = "",
+)
