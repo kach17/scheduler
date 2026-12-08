@@ -38,11 +38,11 @@ fun CaptureScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val leading: (@Composable RowScope.() -> Unit)? = if (state is CaptureState.Listening) {
-        { IconButton(onClick = onKeyboard, modifier = Modifier.semantics { contentDescription = Texts.TYPE }) { KeyboardGlyph(cs.onPrimaryContainer) } }
+        { AppIconButton(onClick = onKeyboard, modifier = Modifier.semantics { contentDescription = Texts.TYPE }) { KeyboardGlyph(cs.onPrimaryContainer) } }
     } else null
     val trailing: (@Composable RowScope.() -> Unit)? = when {
         state is CaptureState.Listening -> { { LoadingIndicator(modifier = Modifier.size(44.dp).padding(end = 10.dp), color = cs.primary) } }
-        state is CaptureState.Saved && state.undo != null -> { { TextButton(onClick = onUndo) { Text(Texts.UNDO) } } }
+        state is CaptureState.Saved && state.undo != null -> { { AppTextButton(onClick = onUndo) { Text(Texts.UNDO) } } }
         else -> null
     }
     Box(

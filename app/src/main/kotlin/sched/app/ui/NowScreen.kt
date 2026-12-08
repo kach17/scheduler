@@ -4,6 +4,7 @@ package sched.app.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import sched.app.logic.StatusLine
 import sched.app.presentation.Assistant
 import sched.app.presentation.Panel
+import sched.app.presentation.SetupFix
 import sched.app.presentation.Texts
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -41,8 +43,9 @@ private val TOP_BAR = 112.dp
 private val dateFmt = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())
 
 @Composable
-fun NowScreen(vm: MainViewModel, micGranted: () -> Boolean, requestMic: () -> Unit, onSettings: () -> Unit) {
+fun NowScreen(vm: MainViewModel, micGranted: () -> Boolean, requestMic: () -> Unit, onSettings: () -> Unit, onFix: (SetupFix) -> Unit) {
     val s by vm.state.collectAsState()
+    val settings by vm.settings.collectAsState()
     val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -57,8 +60,8 @@ fun NowScreen(vm: MainViewModel, micGranted: () -> Boolean, requestMic: () -> Un
     }
 
     val (wake, sleep) = vm.sleepWindow
-    val layout = remember(s.now.withSecond(0).withNano(0), s.entries, wake, sleep) {
-        ContinuousLayout.build(s.now, s.entries, Assistant.HORIZON_DAYS, wake, sleep)
+    val layout = remember(s.now.withSecond(0).withNano(0), s.entries, wake, sleep, s.anchor) {
+        ContinuousLayout.build(s.now, s.entries, Assistant.HORIZON_DAYS, wake, sleep, s.anchor)
     }
     val visibleDay by remember(layout) { derivedStateOf { ContinuousLayout.dayAt(layout, scroll.value / density.density) } }
     val today = s.now.toLocalDate()
@@ -66,16 +69,20 @@ fun NowScreen(vm: MainViewModel, micGranted: () -> Boolean, requestMic: () -> Un
     val caption = if (visibleDay.date == today) Texts.caption(StatusLine.of(s.now, s.entries.filter { it.range.start.toLocalDate() == today }))
                   else if (visibleDay.date == today.plusDays(1)) Texts.TOMORROW else ""
     val away by remember { derivedStateOf { scroll.value > with(density) { 320.dp.toPx() } } }
+    val onToday = s.anchor == today
+    var monthOpen by remember { mutableStateOf(false) }
+    /** The same chip serves both ways back: up to the top of the day, and back to today. */
+    fun backToNow() { vm.showToday(); scope.launch { scroll.animateScrollTo(0) } }
     val veil by animateFloatAsState(if (s.listening) 1f else 0f, label = "veil")
 
     Box(Modifier.fillMaxSize().background(cs.surface).systemBarsPadding()) {
         // The timeline. While the mic is held, a blurred copy fades in from the bottom up (no hard edge).
         Box(Modifier.fillMaxSize().padding(top = TOP_BAR).fadeIn(veil, inverse = true)) {
-            Timeline(layout, s.now, scroll, onTap = vm::openEdit)
+            Timeline(layout, s.now, scroll, onTap = vm::openEdit, countdown = settings.countdown)
         }
         if (veil > 0.01f) {
             Box(Modifier.fillMaxSize().padding(top = TOP_BAR).fadeIn(veil, inverse = false)) {
-                Timeline(layout, s.now, scroll, onTap = {}, modifier = Modifier.blur(14.dp))
+                Timeline(layout, s.now, scroll, onTap = {}, modifier = Modifier.blur(14.dp), countdown = settings.countdown)
             }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.25f to Color.Transparent, 0.78f to cs.primaryContainer.copy(alpha = 0.82f * veil))))
             Column(Modifier.align(Alignment.BottomStart).padding(start = 28.dp, end = 28.dp, bottom = 128.dp)) {
@@ -85,28 +92,40 @@ fun NowScreen(vm: MainViewModel, micGranted: () -> Boolean, requestMic: () -> Un
             }
         }
 
-        TopBar(title, caption, s.waiting, onWaiting = vm::openMissed, onSettings = onSettings, modifier = Modifier.align(Alignment.TopStart))
+        TopBar(title, caption, s.waiting, onWaiting = vm::openMissed, onSettings = onSettings,
+            onTitle = { monthOpen = true }, onSwipe = { by -> vm.showFrom(s.anchor.plusDays(by.toLong())); scope.launch { scroll.scrollTo(0) } },
+            modifier = Modifier.align(Alignment.TopStart))
 
-        if (away && !s.listening) {
+        if ((away || !onToday) && !s.listening) {
             SmallExtendedFloatingActionButton(
-                onClick = { scope.launch { scroll.animateScrollTo(0) } },
+                onClick = ::backToNow,
                 containerColor = cs.secondaryContainer, contentColor = cs.onSecondaryContainer,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 112.dp),
             ) {
                 ArrowUpGlyph(cs.onSecondaryContainer)
                 Spacer(Modifier.width(8.dp))
-                Text(Texts.NOW)
+                Text(Texts.backChip(onToday))
             }
+        }
+
+        if (monthOpen) {
+            var load by remember { mutableStateOf<Map<java.time.LocalDate, Int>>(emptyMap()) }
+            MonthOverlay(
+                shown = s.anchor, today = today, counts = load,
+                onMonth = { m -> scope.launch { load = vm.monthLoad(m) } },
+                onPick = { d -> monthOpen = false; vm.showFrom(d); scope.launch { scroll.scrollTo(0) } },
+                onDismiss = { monthOpen = false },
+            )
         }
 
         s.undo?.let { u ->
             Snackbar(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 112.dp, start = 16.dp, end = 16.dp),
-                action = { TextButton(onClick = vm::undo) { Text(Texts.UNDO) } },
+                action = { AppTextButton(onClick = vm::undo) { Text(Texts.UNDO) } },
             ) { Text(u.summary.take(48), maxLines = 1) }
         }
 
-        if (!s.listening) PanelHost(vm, s.panel, Modifier.align(Alignment.BottomCenter))
+        if (!s.listening) PanelHost(vm, s.panel, onFix, Modifier.align(Alignment.BottomCenter))
 
         // The only permanent controls: Type and the mic, in one floating toolbar. Hold the mic, speak, let go.
         if (s.panel !is Panel.Typing) HorizontalFloatingToolbar(
@@ -125,24 +144,27 @@ fun NowScreen(vm: MainViewModel, micGranted: () -> Boolean, requestMic: () -> Un
             },
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
         ) {
-            IconButton(onClick = vm::openTyping, enabled = !s.listening, modifier = Modifier.semantics { contentDescription = Texts.TYPE }) { KeyboardGlyph(cs.onPrimaryContainer.copy(alpha = if (s.listening) 0.38f else 1f)) }
+            AppIconButton(onClick = vm::openTyping, enabled = !s.listening, modifier = Modifier.semantics { contentDescription = Texts.TYPE }) { KeyboardGlyph(cs.onPrimaryContainer.copy(alpha = if (s.listening) 0.38f else 1f)) }
         }
     }
 }
 
 @Composable
-private fun TopBar(title: String, caption: String, waiting: Int, onWaiting: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+private fun TopBar(title: String, caption: String, waiting: Int, onWaiting: () -> Unit, onSettings: () -> Unit, onTitle: () -> Unit, onSwipe: (Int) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = cs.onSurface, style = MaterialTheme.typography.headlineSmall)
-            if (caption.isNotEmpty()) Text(caption, color = cs.primary, style = MaterialTheme.typography.titleSmall)
+            // Tap the date for the month; drag it sideways for the next or previous day.
+            Column(Modifier.clickable(onClick = onTitle).swipeDays(onSwipe)) {
+                Text(title, color = cs.onSurface, style = MaterialTheme.typography.headlineSmall)
+                if (caption.isNotEmpty()) Text(caption, color = cs.primary, style = MaterialTheme.typography.titleSmall)
+            }
             if (waiting > 0) Text(
                 Texts.stillOnList(waiting), color = cs.tertiary, style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.clickable(onClick = onWaiting).padding(vertical = 4.dp),
             )
         }
-        FilledTonalIconButton(onClick = onSettings, modifier = Modifier.size(48.dp).semantics { contentDescription = Texts.SETTINGS }, shape = MaterialTheme.shapes.large) { TuneGlyph(cs.onSecondaryContainer) }
+        AppTonalIconButton(onClick = onSettings, modifier = Modifier.size(48.dp).semantics { contentDescription = Texts.SETTINGS }) { TuneGlyph(cs.onSecondaryContainer) }
     }
 }
 
@@ -164,3 +186,15 @@ private fun Modifier.holdToTalk(onDown: () -> Unit, onUp: () -> Unit): Modifier 
         onUp()
     }
 }
+
+/** One sideways drag past a short distance is one day: left = later, right = earlier. */
+private fun Modifier.swipeDays(onSwipe: (Int) -> Unit): Modifier = pointerInput(Unit) {
+    var travelled = 0f
+    detectHorizontalDragGestures(
+        onDragStart = { travelled = 0f },
+        onDragEnd = { if (travelled < -SWIPE_PX) onSwipe(1) else if (travelled > SWIPE_PX) onSwipe(-1) },
+        onHorizontalDrag = { _, dx -> travelled += dx },
+    )
+}
+
+private const val SWIPE_PX = 80f

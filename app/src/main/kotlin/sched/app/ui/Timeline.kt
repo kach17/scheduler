@@ -21,6 +21,7 @@ import sched.app.logic.Continuous
 import sched.app.logic.ContinuousLayout
 import sched.app.logic.PlacedBlock
 import sched.app.presentation.Texts
+import sched.app.logic.StatusLine
 import sched.core.Kind
 import sched.core.Occurrence
 import java.time.Duration
@@ -39,11 +40,12 @@ fun Timeline(
     scroll: ScrollState,
     onTap: (Occurrence) -> Unit,
     modifier: Modifier = Modifier,
+    countdown: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
-    val current = layout.blocks.firstOrNull { b -> b.occ.item.kind != Kind.REMINDER && !b.occ.range.start.isAfter(now) && b.occ.range.end.isAfter(now) }
-    val next = layout.blocks.filter { !it.occ.range.start.isBefore(now) }.minByOrNull { it.occ.range.start }
-    val focal = current ?: next
+    val occs = layout.blocks.map { it.occ }
+    val focal = StatusLine.focus(now, occs)
+    val note = if (countdown) Texts.countdown(StatusLine.of(now, occs)) else null
 
     Box(modifier.verticalScroll(scroll).fillMaxWidth().height(layout.totalDp.dp)) {
         layout.hours.forEach { h ->
@@ -70,7 +72,7 @@ fun Timeline(
                 Text(Texts.dayBegins(day), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        layout.blocks.forEach { b -> Block(b, now, isFocal = b === focal, onTap) }
+        layout.blocks.forEach { b -> Block(b, now, isFocal = b.occ === focal, note = if (b.occ === focal) note else null, onTap) }
 
         // The past fades back; the now-line sits on top of everything.
         if (layout.nowDp > 0f) {
@@ -82,12 +84,12 @@ fun Timeline(
 }
 
 @Composable
-private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, onTap: (Occurrence) -> Unit) {
+private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, note: String?, onTap: (Occurrence) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val o = b.occ
     val container = if (isFocal) cs.primaryContainer else cs.surfaceContainerHigh
     val content = if (isFocal) cs.onPrimaryContainer else cs.onSurface
-    val running = o.item.kind != Kind.REMINDER && !o.range.start.isAfter(now) && o.range.end.isAfter(now)
+    val running = StatusLine.isRunning(o, now)
 
     Surface(
         onClick = { onTap(o) },
@@ -108,7 +110,8 @@ private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, onTap: (
                     fontWeight = FontWeight.Medium, maxLines = 1,
                 )
                 val t = Fmt.time(o.range.start)
-                val sub = if (o.item.kind == Kind.REMINDER) t else "$t – ${Fmt.time(o.range.end)}"
+                val span = if (o.item.kind == Kind.REMINDER) t else "$t – ${Fmt.time(o.range.end)}"
+                val sub = if (note != null) "$span · $note" else span
                 Text(sub, style = MaterialTheme.typography.bodyMedium, color = content.copy(alpha = 0.8f), maxLines = 1)
             }
         }

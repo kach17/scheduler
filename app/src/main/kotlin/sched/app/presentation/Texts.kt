@@ -4,15 +4,13 @@ import sched.core.Fmt
 import sched.app.logic.NowStatus
 import java.time.Duration
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * Every sentence the app says or shows that is built in code lives here, in one place, so the wording
  * (plain facts, no pressure, no shame) can be reviewed and later moved to string resources in one step.
  */
 object Texts {
-    const val VOICE_UNAVAILABLE = "Voice isn't available on this phone. You can type instead."
+    const val VOICE_UNAVAILABLE = "Voice isn't set up yet. You can type instead."
     const val VOICE_FAILED = "Voice isn't working right now. You can type instead."
     const val HOLD_HINT = "Hold the mic, say it, then let go."
     const val NOTHING_PLANNED = "Nothing planned."
@@ -60,6 +58,11 @@ object Texts {
     const val CAPTURE_DROPPED = "Didn't catch that. Nothing saved."
     const val UNDO = "Undo"
     const val NOW = "Now"
+    const val TODAY = "Today"
+    const val PREVIOUS_MONTH = "Previous month"
+    const val NEXT_MONTH = "Next month"
+    /** The chip that brings you back: "Now" while looking at today, "Today" from any other day. */
+    fun backChip(anchorIsToday: Boolean) = if (anchorIsToday) NOW else TODAY
     const val CANCEL = "Cancel"
     const val NEXT = "Next"
     const val BEDTIME = "Bedtime"
@@ -67,7 +70,22 @@ object Texts {
     const val SLEEP = "Sleep"
     const val GAP_TITLE = "Gap between things"
     const val GAP_HELP = "Space kept free around each item."
+    const val SECTION_SETUP = "Setup"
+    const val SETUP_VOICE = "Voice"
+    const val SETUP_REMINDERS = "Reminders"
+    const val SETUP_MIC_OFF = "Microphone is off"
+    const val SETUP_SPEECH_OFF = "Speech service isn't ready"
+    const val SETUP_NOTIFICATIONS_OFF = "Notifications are off"
+    const val SETUP_ALARMS_OFF = "Exact alarms are off"
+    const val NEEDS_ATTENTION = "Needs attention"
+    const val SETUP_ON = "On"
+    const val SET_UP = "Set up"
+    const val REMINDERS_SILENT = "That reminder won't sound: notifications are off."
     const val SECTION_DAY = "Day"
+    const val SECTION_LOOK = "Look"
+    const val THEME_TITLE = "Theme"
+    const val COUNTDOWN_TITLE = "Countdown"
+    const val COUNTDOWN_HELP = "“in 25 min” on what's next"
     const val SECTION_VOICE = "Voice"
     const val SECTION_CALENDAR = "Calendar"
     const val SPOKEN_REPLIES = "Spoken replies"
@@ -88,8 +106,22 @@ object Texts {
     /** The one quiet line under the date: "Dentist · 50 min left", "Dentist in 10 min", or nothing. */
     fun caption(s: NowStatus): String = when (s) {
         NowStatus.Clear -> ALL_CLEAR
-        is NowStatus.Running -> "${s.title} · ${length(s.left)} left"
+        is NowStatus.Running -> "${s.title} · ${countdown(s)}"
         is NowStatus.Upcoming -> if (s.until.isZero) "${s.title} now" else "${s.title} in ${length(s.until)}"
+    }
+
+    /** Beyond this, "in 5 h" is not helpful: the clock time says more. */
+    private val COUNTDOWN_REACH = Duration.ofHours(3)
+
+    /** Short, for the highlighted block: "20 min left", "in 25 min", "now", or nothing when it is far off. */
+    fun countdown(s: NowStatus): String? = when (s) {
+        NowStatus.Clear -> null
+        is NowStatus.Running -> "${length(s.left)} left"
+        is NowStatus.Upcoming -> when {
+            s.until.isZero -> "now"
+            s.until > COUNTDOWN_REACH -> null
+            else -> "in ${length(s.until)}"
+        }
     }
 
     // ---- reminder notifications
@@ -104,10 +136,9 @@ object Texts {
     // ---- first run: three screens, one place for their words
     data class FirstRunText(val title: String, val body: String, val primary: String, val secondary: String? = null)
     val FIRST_MIC = FirstRunText("Hold to talk", "Hold the mic, say it, let go. Your voice is understood on this phone and never leaves it.", "Allow microphone")
-    val FIRST_PACK = FirstRunText("Voice needs a language pack", "This phone has no offline speech pack, so voice is off. You can still type everything. Adding the pack turns voice on.", "Add the language pack", "Type instead")
+    val FIRST_PACK = FirstRunText("Voice is not available", "This phone has no speech recognition set up, so voice is off. You can still type everything. Installing the offline English pack in the phone's speech settings turns voice on.", "Add the language pack", "Type instead")
     val FIRST_REMINDERS = FirstRunText("Reminders on time", "Allow notifications and exact alarms so a reminder arrives when it should, even in Airplane Mode.", "Allow reminders", "Not now")
 
-    private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
     /** "16:00", "Tomorrow 16:00", "Fri 11 Dec 16:00": the shortest wording that is still unambiguous. */
     fun at(start: LocalDateTime, now: LocalDateTime): String {
@@ -115,7 +146,7 @@ object Texts {
         return when (start.toLocalDate()) {
             now.toLocalDate() -> time
             now.toLocalDate().plusDays(1) -> "Tomorrow $time"
-            else -> "${dayFmt.format(start)} $time"
+            else -> "${Fmt.day(start.toLocalDate())} $time"
         }
     }
 

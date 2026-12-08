@@ -1,5 +1,6 @@
 package sched.app
 
+import java.io.File
 import sched.app.logic.*
 import sched.app.presentation.*
 import sched.core.*
@@ -50,6 +51,42 @@ fun main() {
         eq(Texts.widget(NowStatus.Upcoming(Duration.ofHours(6), "Dentist"), NOW), Texts.WidgetText("Next", "Dentist 15:00"))
         eq(Texts.widget(NowStatus.Clear, NOW), Texts.WidgetText("Today", "Nothing planned"))
     }
+    check("countdown: next soon, far off, running, now") {
+        eq(Texts.countdown(NowStatus.Upcoming(Duration.ofMinutes(25), "A")), "in 25 min")
+        eq(Texts.countdown(NowStatus.Upcoming(Duration.ofMinutes(90), "A")), "in 1 h 30 min")
+        eq(Texts.countdown(NowStatus.Upcoming(Duration.ofHours(5), "A")), null)
+        eq(Texts.countdown(NowStatus.Upcoming(Duration.ZERO, "A")), "now")
+        eq(Texts.countdown(NowStatus.Running(Duration.ofMinutes(20), "A")), "20 min left")
+        eq(Texts.countdown(NowStatus.Clear), null)
+    }
+    check("status: focus is what the timeline highlights") {
+        val a = occ("A", 9, 30, 10, 0); val b = occ("B", 11, 0, 11, 30); val run = occ("R", 8, 30, 9, 50)
+        eq(StatusLine.focus(NOW, listOf(b, a)), a); eq(StatusLine.focus(NOW, listOf(b, run, a)), run); eq(StatusLine.focus(NOW, emptyList()), null)
+    }
+    check("theme: system follows the phone, light and dark do not; unknown names fall back to system") {
+        eq(ThemeChoice.SYSTEM.dark(true), true); eq(ThemeChoice.SYSTEM.dark(false), false)
+        eq(ThemeChoice.LIGHT.dark(true), false); eq(ThemeChoice.DARK.dark(false), true)
+        eq(ThemeChoice.named("DARK"), ThemeChoice.DARK); eq(ThemeChoice.named("x"), ThemeChoice.SYSTEM); eq(ThemeChoice.named(null), ThemeChoice.SYSTEM)
+    }
+    check("anchor: days start at the anchor, now-line and trimmed morning stay with today") {
+        val tomorrowDate = NOW.toLocalDate().plusDays(1)
+        val c = ContinuousLayout.build(NOW, emptyList(), 2, LocalTime.of(7, 0), LocalTime.of(23, 0), tomorrowDate)
+        eq(c.headers.map { it.title }, listOf("Tomorrow", ContinuousLayout.title(tomorrowDate.plusDays(1), NOW.toLocalDate())))
+        eq(c.nowDp, 0f); eq(c.hours.first().label, "07:00")
+        val back = ContinuousLayout.build(NOW, emptyList(), 3, LocalTime.of(7, 0), LocalTime.of(23, 0), NOW.toLocalDate().minusDays(1))
+        check2(back.nowDp > 0f, "a past anchor still draws the now-line on today, so the days before it fade")
+        eq(back.headers[1].title, "Today")
+    }
+    check("month: whole weeks, dots 0-3, past and today marked") {
+        val today = LocalDate.of(2026, 12, 8)
+        val cells = MonthGrid.cells(java.time.YearMonth.of(2026, 12), today, DayOfWeek.MONDAY, mapOf(today to 1, today.plusDays(1) to 3, today.plusDays(2) to 9))
+        eq(cells.size % 7, 0); eq(cells.first().date, LocalDate.of(2026, 11, 30)); eq(cells.last().date, LocalDate.of(2027, 1, 3))
+        eq(cells.first().inMonth, false); eq(cells.first { it.today }.date, today)
+        eq(cells.first { it.date == today.minusDays(1) }.past, true); eq(cells.first { it.date == today }.past, false)
+        eq(listOf(today, today.plusDays(1), today.plusDays(2), today.plusDays(3)).map { d -> cells.first { it.date == d }.dots }, listOf(1, 2, 3, 0))
+        eq(MonthGrid.weekdays(DayOfWeek.SUNDAY).first(), DayOfWeek.SUNDAY)
+    }
+    check("chip: says Now on today, Today from another day") { eq(Texts.backChip(true), "Now"); eq(Texts.backChip(false), "Today") }
     check("status: nothing planned") { eq(StatusLine.of(NOW, emptyList()), NowStatus.Clear) }
     check("status: next in 10 min") { eq(StatusLine.of(NOW, listOf(occ("Call mom", 9, 10, 9, 40))), NowStatus.Upcoming(Duration.ofMinutes(10), "Call mom")) }
     check("status: during an event") { eq(StatusLine.of(NOW, listOf(occ("Write", 8, 30, 9, 50))), NowStatus.Running(Duration.ofMinutes(50), "Write")) }
@@ -184,12 +221,13 @@ END:VCALENDAR"""
         val store = object : SettingsStore {
             override var sleepFrom = LocalTime.of(23, 0); override var sleepTo = LocalTime.of(7, 0)
             override var gapMinutes = 10; override var speakReplies = true
+            override var theme = ThemeChoice.SYSTEM; override var countdown = true
         }
         val m = SettingsModel(store)
         eq(m.core().buffer, Duration.ofMinutes(10)); eq(m.sleepWindow(), LocalTime.of(7, 0) to LocalTime.of(23, 0))
-        m.setSleep(LocalTime.of(0, 30), LocalTime.of(8, 0)); m.setGap(GapChoice.TWENTY); m.setSpeakReplies(false)
+        m.setSleep(LocalTime.of(0, 30), LocalTime.of(8, 0)); m.setGap(GapChoice.TWENTY); m.setSpeakReplies(false); m.setTheme(ThemeChoice.DARK); m.setCountdown(false)
         eq(m.core().buffer, Duration.ofMinutes(20)); eq(m.core().blocked.first().from, LocalTime.of(0, 30))
-        eq(m.ui(), SettingsUi(LocalTime.of(0, 30), LocalTime.of(8, 0), GapChoice.TWENTY, false))
+        eq(m.ui(), SettingsUi(LocalTime.of(0, 30), LocalTime.of(8, 0), GapChoice.TWENTY, false, ThemeChoice.DARK, false))
     }
 
     val tomorrow = NOW.toLocalDate().plusDays(1)
@@ -206,6 +244,65 @@ END:VCALENDAR"""
         a.submit("call mom tomorrow at 4pm", Panel.None)
         a.submit("how long is the meeting", Panel.None)
         eq(logged, listOf("what is the capital of france", "how long is the meeting"))
+    }
+    class Phone(
+        var mic: Boolean = true, var micAsked: Boolean = false, var voice: Boolean = true,
+        var notifications: Boolean = true, var notificationsAsked: Boolean = false, var alarms: Boolean = true,
+    ) : SetupProbe {
+        override fun micGranted() = mic
+        override fun micAskedBefore() = micAsked
+        override fun voiceAvailable() = voice
+        override fun notificationsAllowed() = notifications
+        override fun notificationsAskedBefore() = notificationsAsked
+        override fun exactAlarmsAllowed() = alarms
+    }
+    check("setup: everything on means nothing to fix") {
+        val c = SetupCheck(Phone())
+        check2(c.all().all { it.ok }, "all on")
+    }
+    check("setup: the fix is the one step that helps, and changes once the system has asked") {
+        val p = Phone(mic = false)
+        eq(SetupCheck(p).voice().fix, SetupFix.ASK_MIC)
+        p.micAsked = true
+        eq(SetupCheck(p).voice().fix, SetupFix.OPEN_APP_SETTINGS)
+        p.mic = true; p.voice = false
+        eq(SetupCheck(p).voice().fix, SetupFix.OPEN_SPEECH_SETTINGS)
+        val r = Phone(notifications = false)
+        eq(SetupCheck(r).reminders().fix, SetupFix.ASK_NOTIFICATIONS)
+        r.notificationsAsked = true
+        eq(SetupCheck(r).reminders().fix, SetupFix.OPEN_NOTIFICATION_SETTINGS)
+        r.notifications = true; r.alarms = false
+        eq(SetupCheck(r).reminders().fix, SetupFix.OPEN_ALARM_SETTINGS)
+    }
+    check("setup: it is read from the phone each time, never remembered") {
+        val p = Phone(voice = false); val c = SetupCheck(p)
+        check2(!c.voice().ok, "off")
+        p.voice = true
+        check2(c.voice().ok, "on after the person fixed it")
+    }
+    check("setup: a reminder made while notifications are off says so once, with the fix") {
+        val (_, svc, _) = env()
+        val a = Assistant(svc, Parser(), FixedClock(NOW), setup = SetupCheck(Phone(notifications = false)))
+        val first = a.submit("remind me to call mom tomorrow at 4pm", Panel.None)!!
+        val n = first.panel as Panel.Notice
+        eq(n.fix, SetupFix.ASK_NOTIFICATIONS)
+        check2(first.undo != null, "still undoable")
+        val second = a.submit("remind me to call dad tomorrow at 5pm", Panel.None)!!
+        check2(second.panel !is Panel.Notice, "not again")
+    }
+    check("setup: no warning when reminders can sound, or when a task (not a reminder) is made") {
+        val (_, svc, _) = env()
+        val ok = Assistant(svc, Parser(), FixedClock(NOW), setup = SetupCheck(Phone()))
+        check2(ok.submit("remind me to call mom tomorrow at 4pm", Panel.None)!!.panel !is Panel.Notice, "ok phone")
+        val off = Assistant(svc, Parser(), FixedClock(NOW), setup = SetupCheck(Phone(notifications = false)))
+        check2(off.submit("buy milk tomorrow", Panel.None)!!.panel !is Panel.Notice, "task")
+    }
+    check("ui: no screen uses a raw Material button, so every button has the same press states") {
+        val dir = listOf("app/src/main/kotlin/sched/app/ui", "src/main/kotlin/sched/app/ui").map(::File).first { it.isDirectory }
+        val raw = Regex("""(?<![\w.])(IconButton|FilledTonalIconButton|TextButton|OutlinedButton|FilledIconButton)\(""")
+        val offenders = dir.listFiles { f -> f.name.endsWith(".kt") && f.name != "Parts.kt" }!!
+            .filter { raw.containsMatchIn(it.readText()) }.map { it.name }
+        check2(offenders.isEmpty(), "raw buttons in: $offenders")
     }
     check("assistant: a spoken correction replaces the last creation, once") {
         val (repo, _, a) = env()
@@ -378,6 +475,15 @@ END:VCALENDAR"""
         if (files.isEmpty()) { println("      (skipped: run from the project root)"); return@check }
         val broken = files.flatMap { (f, src) -> src.lines().mapIndexedNotNull { i, l -> if (literal.containsMatchIn(l)) "$f:${i + 1}: ${l.trim().take(80)}" else null } }.distinct()
         check2(broken.isEmpty(), broken.joinToString("\n        "))
+    }
+
+    check("anchor: snapshot starts at the anchor day and month load counts per day") {
+        val (repo, svc, a) = env()
+        val day = NOW.toLocalDate().plusDays(3)
+        a.submit("dentist ${day.dayOfWeek.name.lowercase()} at 15:00", Panel.None)
+        val snap = a.snapshot(day); check2(snap.entries.any { it.range.start.toLocalDate() == day }, "anchored window holds that day")
+        check2(a.snapshot(NOW.toLocalDate()).entries.none { it.range.start.toLocalDate().isBefore(NOW.toLocalDate()) }, "today window has no earlier days")
+        check2(a.monthLoad(java.time.YearMonth.from(day)).values.sum() >= 1, "month load sees it")
     }
 
     if (failures > 0) { println("\n$failures check(s) failed"); exitProcess(1) } else println("\nall app-logic checks passed")

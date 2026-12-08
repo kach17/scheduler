@@ -4,6 +4,7 @@ import sched.core.Item
 import sched.core.Occurrence
 import sched.core.Outcome
 import sched.core.Proposal
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** What the single sheet on the Now screen shows. At most one at a time. Pure data: no Android here. */
@@ -15,7 +16,8 @@ sealed interface Panel {
     data class Choose(val ambiguous: Outcome.Ambiguous) : Panel
     data class Info(val title: String, val rows: List<InfoRow>) : Panel
     data class NoSlot(val reason: String, val canExtend: Boolean) : Panel
-    data class Notice(val text: String) : Panel
+    /** A short message; `fix` adds a Set up button that does that step. */
+    data class Notice(val text: String, val fix: SetupFix? = null) : Panel
     data class Edit(val occ: Occurrence) : Panel
     data class EditMore(val occ: Occurrence) : Panel
     data class Missed(val items: List<Item>) : Panel
@@ -33,6 +35,8 @@ data class UiState(
     val now: LocalDateTime = LocalDateTime.now(),
     val entries: List<Occurrence> = emptyList(),
     val waiting: Int = 0,
+    /** First day on the timeline. Today unless the person jumped to another day. */
+    val anchor: LocalDate = LocalDate.now(),
     val panel: Panel = Panel.None,
     val undo: Outcome.Applied? = null,
     /** True only while the mic is held. */

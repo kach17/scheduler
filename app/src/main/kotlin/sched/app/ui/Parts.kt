@@ -67,6 +67,14 @@ fun ListRow(
     else Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth(), content = content)
 }
 
+/** A row with a switch: the one place that decides how switches look and behave. */
+@Composable
+fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, first: Boolean, last: Boolean, supporting: String? = null) =
+    ListRow(title, first, last, supporting = supporting, onClick = { onChange(!checked) }) {
+        Switch(checked = checked, onCheckedChange = onChange,
+            thumbContent = if (checked) ({ CheckGlyph(MaterialTheme.colorScheme.primary) }) else null)
+    }
+
 @Composable fun SectionLabel(t: String) =
     Text(t, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(start = 12.dp, top = 24.dp, bottom = 8.dp))
@@ -100,6 +108,22 @@ fun ActionButton(
         else -> FilledTonalButton(onClick = onClick, modifier = m, shapes = shapes) { Text(label, maxLines = 1) }
     }
 }
+
+/**
+ * The only way to put a button on screen besides [ActionButton]: every one gets the Expressive shape morph and press state from here,
+ * so no screen can ship a static one by reaching for the raw Material component.
+ */
+@Composable
+fun AppIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) =
+    IconButton(onClick = onClick, modifier = modifier, enabled = enabled, shapes = IconButtonDefaults.shapes(), content = content)
+
+@Composable
+fun AppTonalIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) =
+    FilledTonalIconButton(onClick = onClick, modifier = modifier, enabled = enabled, shapes = IconButtonDefaults.shapes(), content = content)
+
+@Composable
+fun AppTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
+    TextButton(onClick = onClick, modifier = modifier, enabled = enabled, shapes = ButtonDefaults.shapes(), content = content)
 
 @Composable
 fun CheckGlyph(color: Color, size: Dp = 16.dp) = Canvas(Modifier.size(size)) {
@@ -177,6 +201,19 @@ fun ActionRow(vararg acts: Act, modifier: Modifier = Modifier) {
 @Composable
 fun <T> SegmentedList(items: List<T>, row: @Composable (item: T, first: Boolean, last: Boolean) -> Unit) =
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { items.forEachIndexed { i, it -> row(it, i == 0, i == items.lastIndex) } }
+
+/** "Needs attention": a warm pill, so a problem reads at a glance without turning red. */
+@Composable fun AttentionPill(t: String) =
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
+        Text(t, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp), maxLines = 1)
+    }
+
+/** "On": a quiet check and the word, for something that needs nothing from the person. */
+@Composable fun OnMark(t: String) =
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        CheckGlyph(MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp)
+        Text(t, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 
 /** The quiet value that sits at the end of a row: a time, a length, a current setting. */
 @Composable fun TrailingText(t: String) =

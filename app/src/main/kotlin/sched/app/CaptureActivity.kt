@@ -48,7 +48,7 @@ class CaptureActivity : ComponentActivity() {
         // Its own Assistant: a half-finished edit in the app must never leak into a capture, or the other way round.
         val s = CaptureSession(
             speech = listener,
-            assistant = Assistant(graph.service, Parser(), graph.clock),
+            assistant = Assistant(graph.service, Parser(), graph.clock, unrecognised = graph.sentenceLog),
             clock = graph.clock,
             timer = MainThreadTimer(),
             worker = bg,
@@ -56,7 +56,7 @@ class CaptureActivity : ComponentActivity() {
         ) { st -> shown.value = st; if (st == CaptureState.Closed) finish() }
         session = s
         setContent {
-            SchedTheme {
+            SchedTheme(graph.settingsModel.ui().theme) {
                 CaptureScreen(
                     state = shown.value,
                     onKeyboard = s::openKeyboard,

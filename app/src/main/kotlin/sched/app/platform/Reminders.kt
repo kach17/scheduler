@@ -4,20 +4,17 @@ import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import sched.app.MainActivity
 import sched.app.R
-import sched.app.SchedApp
 import sched.app.presentation.Texts
 import sched.core.*
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneId
-import kotlin.concurrent.thread
 
 /**
  * Arms ONE alarm: the next trigger from [ReminderPlanner]. When it fires we show everything that is due
@@ -65,7 +62,7 @@ class Reminders(
     }
 
     fun snooze(itemId: Long, minutes: Int) {
-        NotificationManagerCompat.from(context).cancel(itemId.toInt())
+        NotificationManagerCompat.from(context).cancel(notificationId(itemId))
         val at = ReminderPlanner.snoozeTime(clock.now(), minutes)
         val i = Intent(context, ReminderReceiver::class.java).setAction(ACTION_SNOOZE_FIRE).putExtra(EXTRA_ITEM, itemId)
         val pi = PendingIntent.getBroadcast(context, 1000 + itemId.toInt(), i, FLAGS)
@@ -91,7 +88,7 @@ class Reminders(
         val item = repo.get(t.itemId) ?: return
         val nm = NotificationManagerCompat.from(context)
         if (!nm.areNotificationsEnabled()) return
-        val start = item.start?.toLocalDate()?.let { t.occurrence.atTime(item.start!!.toLocalTime()) } ?: now
+        val start = item.start?.let { t.occurrence.atTime(it.toLocalTime()) } ?: now
         val text = when {
             t.kind == TriggerKind.DEADLINE_WARNING -> Texts.dueAt(item.deadline)
             !start.isAfter(now.plusMinutes(1)) -> Texts.NOW
@@ -107,7 +104,7 @@ class Reminders(
             .setAutoCancel(true)
         b.addAction(0, Texts.DONE, action(ACTION_DONE, item.id, 2000))
         b.addAction(0, Texts.snooze(settings().snoozeMinutes.first()), action(ACTION_SNOOZE, item.id, 3000))
-        nm.notify((item.id * 31 + t.occurrence.hashCode()).toInt(), b.build())
+        nm.notify(notificationId(item.id), b.build())
     }
 
     private fun action(act: String, id: Long, base: Int): PendingIntent {
@@ -116,6 +113,8 @@ class Reminders(
     }
 
     companion object {
+        /** One notification per item, so Done and Snooze dismiss exactly the one that was shown. */
+        fun notificationId(itemId: Long): Int = itemId.toInt()
         const val CHANNEL = "reminders"
         const val ACTION_FIRE = "sched.app.FIRE"
         const val ACTION_SNOOZE_FIRE = "sched.app.SNOOZE_FIRE"

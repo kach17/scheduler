@@ -2,6 +2,7 @@ package sched.app.platform
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -11,20 +12,31 @@ import sched.app.presentation.SpeechInput
 import java.util.Locale
 
 /**
- * On-device speech recognition only. There is no network or cloud fallback: if the phone has no
- * on-device recognizer, [available] is false and the UI says so. Must be used on the main thread.
+ * Speech recognition that prefers the phone's offline pack. The app sends nothing anywhere itself; if the phone has no recognizer
+ * at all, [available] is false and the UI says so. Must be used on the main thread.
  * `pauseMs` (capture from the widget only) asks the recognizer to treat that much silence as the end of the sentence.
  * It is a hint the recognizer may ignore; the check is on a real phone.
  */
 class SpeechListener(private val context: Context, private val pauseMs: Long? = null) : SpeechInput {
     private var recognizer: SpeechRecognizer? = null
 
-    override fun available(): Boolean = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+    /**
+     * The strict on-device recognizer exists only from Android 13 and only on phones whose speech service offers it; many phones with the
+     * offline pack installed report false there. So fall back to the phone's own recognizer, asked to stay offline ([EXTRA_PREFER_OFFLINE]).
+     */
+    private fun onDevice() = onDevice(context)
+
+    override fun available(): Boolean = isAvailable(context)
+
+    companion object {
+        private fun onDevice(context: Context) = Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        fun isAvailable(context: Context): Boolean = onDevice(context) || SpeechRecognizer.isRecognitionAvailable(context)
+    }
 
     override fun start(emit: (SpeechEvent) -> Unit) {
         stop()
         if (!available()) { emit(SpeechEvent.Failed); return }
-        val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        val r = if (onDevice()) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = emit(SpeechEvent.Started)

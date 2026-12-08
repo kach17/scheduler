@@ -15,12 +15,20 @@ sealed interface NowStatus {
 }
 
 object StatusLine {
+    /** True while an event (not a reminder) is underway. */
+    fun isRunning(o: Occurrence, now: LocalDateTime) =
+        o.item.kind != Kind.REMINDER && !o.range.start.isAfter(now) && o.range.end.isAfter(now)
+
+    /** The one occurrence that matters now: what is running, otherwise what starts next. The timeline highlights the same one. */
+    fun focus(now: LocalDateTime, entries: List<Occurrence>): Occurrence? {
+        val live = entries.filter { it.item.kind != Kind.REMINDER || !it.range.start.isBefore(now) }.sortedBy { it.range.start }
+        return live.firstOrNull { isRunning(it, now) } ?: live.firstOrNull { !it.range.start.isBefore(now) }
+    }
+
     /** `entries` must be pending (not done) occurrences, any order. */
     fun of(now: LocalDateTime, entries: List<Occurrence>): NowStatus {
-        val live = entries.filter { it.item.kind != Kind.REMINDER || !it.range.start.isBefore(now) }.sortedBy { it.range.start }
-        val current = live.firstOrNull { it.item.kind != Kind.REMINDER && !it.range.start.isAfter(now) && it.range.end.isAfter(now) }
-        if (current != null) return NowStatus.Running(Duration.between(now, current.range.end), current.item.title)
-        val next = live.firstOrNull { !it.range.start.isBefore(now) } ?: return NowStatus.Clear
-        return NowStatus.Upcoming(Duration.between(now, next.range.start), next.item.title)
+        val o = focus(now, entries) ?: return NowStatus.Clear
+        return if (isRunning(o, now)) NowStatus.Running(Duration.between(now, o.range.end), o.item.title)
+        else NowStatus.Upcoming(Duration.between(now, o.range.start), o.item.title)
     }
 }

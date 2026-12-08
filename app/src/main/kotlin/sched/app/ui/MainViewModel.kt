@@ -17,6 +17,8 @@ import sched.app.SchedApp
 import sched.app.platform.Speaker
 import sched.app.platform.SpeechListener
 import sched.app.presentation.*
+import java.time.LocalDate
+import java.time.YearMonth
 import sched.core.*
 import java.time.LocalTime
 
@@ -40,6 +42,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _import = MutableStateFlow<ImportPreview?>(null)
     val importPreview: StateFlow<ImportPreview?> = _import
 
+    val setup: SetupCheck get() = graph.setup
     val voiceAvailable: Boolean get() = speech.available()
     val sleepWindow: Pair<LocalTime, LocalTime> get() = settingsModel.sleepWindow()
 
@@ -47,17 +50,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         viewModelScope.launch(Dispatchers.IO) {
-            val snap = assistant.snapshot()
             val now = graph.clock.now()
-            _state.update { it.copy(now = now, entries = snap.entries, waiting = snap.waiting) }
+            // Looking at today stays looking at today when midnight passes; any other day stays put.
+            val before = _state.value
+            val anchor = if (before.anchor == before.now.toLocalDate()) now.toLocalDate() else before.anchor
+            val snap = assistant.snapshot(anchor)
+            _state.update { it.copy(now = now, anchor = anchor, entries = snap.entries, waiting = snap.waiting) }
         }
     }
+
+    /** Show the timeline from this day. Today is just one of the days. */
+    fun showFrom(day: LocalDate) { _state.update { it.copy(anchor = day) }; refresh() }
+    fun showToday() = showFrom(graph.clock.now().toLocalDate())
+    suspend fun monthLoad(month: YearMonth): Map<LocalDate, Int> = withContext(Dispatchers.IO) { assistant.monthLoad(month) }
 
     // ------------------------------------------------------------------ voice: hold, speak, let go
 
     fun holdStart() {
         speaker.stop()
-        if (!speech.available()) { showNotice(Texts.VOICE_UNAVAILABLE); return }
+        if (!speech.available()) { showNotice(Texts.VOICE_UNAVAILABLE, graph.setup.voice().fix); return }
         hold.press()
         _state.update { it.copy(listening = true, heard = "") }
         speech.start { ev ->
@@ -113,9 +124,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ settings and calendar file import
 
-    fun setSleep(from: LocalTime, to: LocalTime) { settingsModel.setSleep(from, to); _settings.value = settingsModel.ui(); refresh() }
-    fun setGap(g: GapChoice) { settingsModel.setGap(g); _settings.value = settingsModel.ui() }
-    fun setSpeakReplies(on: Boolean) { settingsModel.setSpeakReplies(on); _settings.value = settingsModel.ui() }
+    private fun change(edit: SettingsModel.() -> Unit) { settingsModel.edit(); _settings.value = settingsModel.ui() }
+    fun setSleep(from: LocalTime, to: LocalTime) { change { setSleep(from, to) }; refresh() }
+    fun setGap(g: GapChoice) = change { setGap(g) }
+    fun setSpeakReplies(on: Boolean) = change { setSpeakReplies(on) }
+    fun setTheme(t: ThemeChoice) = change { setTheme(t) }
+    fun setCountdown(on: Boolean) = change { setCountdown(on) }
 
     /** Reads the chosen .ics file (Android's part) and asks [CalendarImport] what is new. Nothing is added until confirmed. */
     fun previewImport(resolver: ContentResolver, uri: Uri) {
@@ -149,7 +163,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ plumbing
 
     private fun setPanel(p: Panel) = _state.update { it.copy(panel = p) }
-    private fun showNotice(text: String) = setPanel(Panel.Notice(text))
+    private fun showNotice(text: String, fix: SetupFix? = null) = setPanel(Panel.Notice(text, fix))
 
     /** Runs one assistant action off the main thread, shows the result, speaks it only if it came from voice. */
     private fun run(viaVoice: Boolean = false, block: () -> Presentation?) {

@@ -3,12 +3,14 @@ package sched.app
 import android.app.Application
 import sched.app.data.AppDb
 import sched.app.data.RoomItemRepository
+import sched.app.platform.AndroidSetupProbe
 import sched.app.platform.FileSentenceLog
 import sched.app.platform.Prefs
 import sched.app.platform.Reminders
 import sched.app.presentation.Assistant
 import sched.app.presentation.CalendarImport
 import sched.app.presentation.SettingsModel
+import sched.app.presentation.SetupCheck
 import sched.app.widget.WidgetRefresh
 import sched.core.*
 
@@ -29,7 +31,11 @@ class Graph(app: Application) {
     )
     /** Built on first use: the service above reports changes to it, and it reads the service. */
     val widget: WidgetRefresh by lazy { WidgetRefresh(app, service, clock) }
-    val assistant = Assistant(service, Parser(), clock, unrecognised = FileSentenceLog(app, clock))
+    /** What voice and reminders need, read from the phone each time. */
+    val setup = SetupCheck(AndroidSetupProbe(app, prefs))
+    /** One log for every way a sentence can arrive: the app and the widget's capture bar. */
+    val sentenceLog = FileSentenceLog(app, clock)
+    val assistant = Assistant(service, Parser(), clock, unrecognised = sentenceLog, setup = setup)
     val calendarImport = CalendarImport(repo, service, clock)
 }
 

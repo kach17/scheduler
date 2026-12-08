@@ -1,6 +1,5 @@
 package sched.core
 
-import java.time.LocalDateTime
 
 /** How people word things around the content: politeness, obligation, deadlines, list phrases, title cleanup. Shared by intents. */
 private val WS_RUN = Regex("""\s+""")

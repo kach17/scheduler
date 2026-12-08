@@ -1,11 +1,11 @@
 package sched.app.logic
 
+import sched.core.Fmt
 import sched.core.Occurrence
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 data class DayHeader(val topDp: Float, val date: LocalDate, val title: String)
 data class HourMark(val topDp: Float, val label: String)
@@ -32,15 +32,14 @@ object ContinuousLayout {
     const val MIN_BLOCK_DP = 64f
     const val BOTTOM_PAD_DP = 24f
 
-    private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
-
     fun title(date: LocalDate, today: LocalDate): String = when (date) {
         today -> "Today"
         today.plusDays(1) -> "Tomorrow"
-        else -> dayFmt.format(date)
+        else -> Fmt.day(date)
     }
 
-    fun build(now: LocalDateTime, entries: List<Occurrence>, days: Int, wake: LocalTime, sleep: LocalTime): Continuous {
+    /** `anchor` is the first day shown (today unless the person jumped elsewhere); the now-line and the trimmed morning belong to today only. */
+    fun build(now: LocalDateTime, entries: List<Occurrence>, days: Int, wake: LocalTime, sleep: LocalTime, anchor: LocalDate = now.toLocalDate()): Continuous {
         val today = now.toLocalDate()
         val wakeMin = wake.hour * 60 + wake.minute
         var sleepMin = sleep.hour * 60 + sleep.minute
@@ -52,22 +51,22 @@ object ContinuousLayout {
         var y = 0f; var nowDp = 0f
 
         for (i in 0 until days) {
-            val date = today.plusDays(i.toLong())
+            val date = anchor.plusDays(i.toLong())
             headers.add(DayHeader(y, date, title(date, today))); y += HEADER_DP
 
             var startMin = wakeMin
-            if (i == 0) startMin = minOf(maxOf(wakeMin, (nowMin - 45) / 15 * 15), sleepMin - 60)
+            if (date == today) startMin = minOf(maxOf(wakeMin, (nowMin - 45) / 15 * 15), sleepMin - 60)
             val bodyTop = y
             val bodyH = (sleepMin - startMin) * DP_PER_MIN
 
             var h = (startMin + 59) / 60 * 60
-            while (h <= sleepMin) { hours.add(HourMark(bodyTop + (h - startMin) * DP_PER_MIN, "%02d:00".format(h / 60))); h += 60 }
+            while (h <= sleepMin) { hours.add(HourMark(bodyTop + (h - startMin) * DP_PER_MIN, Fmt.time(LocalTime.of(h / 60, 0)))); h += 60 }
 
             val dayStart = date.atStartOfDay()
             val laneEnds = ArrayList<Float>()
             for (o in entries.filter { it.range.start.toLocalDate() == date }.sortedBy { it.range.start }) {
-                val sMin = java.time.Duration.between(dayStart, o.range.start).toMinutes().toInt()
-                val rawEnd = java.time.Duration.between(dayStart, o.range.end).toMinutes().toInt()
+                val sMin = Duration.between(dayStart, o.range.start).toMinutes().toInt()
+                val rawEnd = Duration.between(dayStart, o.range.end).toMinutes().toInt()
                 val eMin = minOf(rawEnd, sleepMin)
                 val zero = rawEnd == sMin
                 if (zero) { if (sMin < startMin || sMin > sleepMin) continue }
@@ -79,7 +78,7 @@ object ContinuousLayout {
                 if (lane < 0) { laneEnds.add(top + height); lane = laneEnds.size - 1 } else laneEnds[lane] = top + height
                 blocks.add(PlacedBlock(o, top, height, lane))
             }
-            if (i == 0) nowDp = bodyTop + minOf(maxOf(nowMin - startMin, 0), sleepMin - startMin) * DP_PER_MIN
+            if (date == today) nowDp = bodyTop + minOf(maxOf(nowMin - startMin, 0), sleepMin - startMin) * DP_PER_MIN
             y = bodyTop + bodyH
             if (i < days - 1) { nights.add(NightBand(y, NIGHT_DP)); y += NIGHT_DP }
         }

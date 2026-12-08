@@ -24,7 +24,7 @@ class ReminderReceiver : BroadcastReceiver() {
                     Reminders.ACTION_SNOOZE -> graph.reminders.snooze(id, graph.settings().snoozeMinutes.first())
                     Reminders.ACTION_DONE -> {
                         graph.repo.get(id)?.let { graph.service.handle(Command.Complete(it.title), chosen = it) }
-                        NotificationManagerCompat.from(context).cancel(id.toInt())
+                        NotificationManagerCompat.from(context).cancel(Reminders.notificationId(id))
                     }
                 }
             } finally { pending.finish() }

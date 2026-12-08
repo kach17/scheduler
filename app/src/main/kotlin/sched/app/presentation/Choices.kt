@@ -44,3 +44,12 @@ enum class GapChoice(val minutes: Int) : Labeled {
 
     companion object { fun of(minutes: Int): GapChoice = entries.firstOrNull { it.minutes == minutes } ?: TEN }
 }
+
+/** Light, dark, or whatever the phone is set to. */
+enum class ThemeChoice(override val label: String) : Labeled {
+    SYSTEM("System"), LIGHT("Light"), DARK("Dark");
+
+    fun dark(systemIsDark: Boolean): Boolean = when (this) { SYSTEM -> systemIsDark; LIGHT -> false; DARK -> true }
+
+    companion object { fun named(name: String?): ThemeChoice = entries.firstOrNull { it.name == name } ?: SYSTEM }
+}

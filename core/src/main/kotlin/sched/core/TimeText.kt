@@ -6,7 +6,6 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.temporal.TemporalAdjusters
 
 /**
  * Text -> date / time / duration / recurrence extraction.

@@ -30,12 +30,12 @@ private const val MAX_ROWS = 6
  * floating toolbar, because answering "yes" or "no" means holding the mic.
  */
 @Composable
-fun PanelHost(vm: MainViewModel, panel: Panel, modifier: Modifier = Modifier) {
+fun PanelHost(vm: MainViewModel, panel: Panel, onFix: (SetupFix) -> Unit, modifier: Modifier = Modifier) {
     when (panel) {
         Panel.None -> {}
         is Panel.Edit -> ModalSheet(onDismiss = vm::dismiss) { EditContent(vm, panel.occ) }
         is Panel.EditMore -> ModalSheet(onDismiss = vm::dismiss) { EditMoreContent(vm, panel.occ) }
-        else -> CaptureSheet(modifier, bottom = if (panel is Panel.Typing) 16.dp else TOOLBAR_ZONE, ime = panel is Panel.Typing) { CaptureContent(vm, panel) }
+        else -> CaptureSheet(modifier, bottom = if (panel is Panel.Typing) 16.dp else TOOLBAR_ZONE, ime = panel is Panel.Typing) { CaptureContent(vm, panel, onFix) }
     }
 }
 
@@ -55,7 +55,7 @@ private fun CaptureSheet(modifier: Modifier, bottom: Dp, ime: Boolean, content: 
 }
 
 @Composable
-private fun ColumnScope.CaptureContent(vm: MainViewModel, panel: Panel) {
+private fun ColumnScope.CaptureContent(vm: MainViewModel, panel: Panel, onFix: (SetupFix) -> Unit) {
     when (panel) {
         Panel.Typing -> TypingBox(vm)
         is Panel.Ask -> {
@@ -90,7 +90,9 @@ private fun ColumnScope.CaptureContent(vm: MainViewModel, panel: Panel) {
         }
         is Panel.Notice -> {
             SheetTitle(panel.text)
-            ActionRow(Act(Texts.OK, vm::dismiss))
+            val fix = panel.fix
+            if (fix == null) ActionRow(Act(Texts.OK, vm::dismiss))
+            else ActionRow(Act(Texts.SET_UP, { vm.dismiss(); onFix(fix) }, 3f, primary = true), Act(Texts.NOT_NOW, vm::dismiss, 2f))
         }
         is Panel.Missed -> {
             SheetTitle(Texts.MISSED_TITLE)
