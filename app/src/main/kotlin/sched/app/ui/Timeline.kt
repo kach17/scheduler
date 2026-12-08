@@ -1,5 +1,6 @@
 package sched.app.ui
 
+import sched.core.Fmt
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import sched.app.logic.Continuous
 import sched.app.logic.ContinuousLayout
 import sched.app.logic.PlacedBlock
+import sched.app.presentation.Texts
 import sched.core.Kind
 import sched.core.Occurrence
 import java.time.Duration
@@ -65,7 +67,7 @@ fun Timeline(
                 contentAlignment = Alignment.Center,
             ) {
                 val day = after?.date?.dayOfWeek?.getDisplayName(TextStyle.FULL, Locale.getDefault()) ?: ""
-                Text("$day begins", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text(Texts.dayBegins(day), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
         }
         layout.blocks.forEach { b -> Block(b, now, isFocal = b === focal, onTap) }
@@ -101,12 +103,12 @@ private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, onTap: (
             }
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = if (isFocal) 26.dp else 12.dp, bottom = 12.dp)) {
                 Text(
-                    o.item.title.ifBlank { "Reminder" },
+                    o.item.title.ifBlank { Texts.REMINDER },
                     style = if (isFocal) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium, maxLines = 1,
                 )
-                val t = o.range.start.toLocalTime().toString().take(5)
-                val sub = if (o.item.kind == Kind.REMINDER) t else "$t – ${o.range.end.toLocalTime().toString().take(5)}"
+                val t = Fmt.time(o.range.start)
+                val sub = if (o.item.kind == Kind.REMINDER) t else "$t – ${Fmt.time(o.range.end)}"
                 Text(sub, style = MaterialTheme.typography.bodyMedium, color = content.copy(alpha = 0.8f), maxLines = 1)
             }
         }

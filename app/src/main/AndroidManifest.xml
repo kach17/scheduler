@@ -21,6 +21,22 @@
             </intent-filter>
         </activity>
 
+        <!-- The capture bar from the widget: see-through, its own task, never in Recents, never shows the app. -->
+        <activity
+            android:name=".CaptureActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Sched.Capture"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize" />
+
+        <receiver android:name=".widget.ScheduleWidgetReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget_info" />
+        </receiver>
+
         <receiver android:name=".platform.ReminderReceiver" android:exported="false" />
         <receiver android:name=".platform.BootReceiver" android:exported="true">
             <intent-filter>

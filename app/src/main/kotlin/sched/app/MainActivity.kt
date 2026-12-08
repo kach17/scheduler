@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
+import sched.app.presentation.Texts
 import sched.app.ui.*
 
 private enum class Screen { FirstMic, FirstPack, FirstReminders, Now, Settings }
@@ -47,25 +48,25 @@ class MainActivity : ComponentActivity() {
 
                 when (screen) {
                     Screen.FirstMic -> FirstRunScreen(
-                        title = "Hold to talk",
-                        body = "Hold the mic, say it, let go. Your voice is understood on this phone and never leaves it.",
-                        primary = "Allow microphone",
+                        title = Texts.FIRST_MIC.title,
+                        body = Texts.FIRST_MIC.body,
+                        primary = Texts.FIRST_MIC.primary,
                         onPrimary = { if (micGranted()) screen = if (vm.voiceAvailable) Screen.FirstReminders else Screen.FirstPack else micFirst.launch(Manifest.permission.RECORD_AUDIO) },
                     )
                     Screen.FirstPack -> FirstRunScreen(
-                        title = "Voice needs a language pack",
-                        body = "This phone has no offline speech pack, so voice is off. You can still type everything. Adding the pack turns voice on.",
-                        primary = "Add the language pack",
+                        title = Texts.FIRST_PACK.title,
+                        body = Texts.FIRST_PACK.body,
+                        primary = Texts.FIRST_PACK.primary,
                         onPrimary = { if (vm.voiceAvailable) screen = Screen.FirstReminders else openVoiceSettings() },
-                        secondary = "Type instead",
+                        secondary = Texts.FIRST_PACK.secondary,
                         onSecondary = { screen = Screen.FirstReminders },
                     )
                     Screen.FirstReminders -> FirstRunScreen(
-                        title = "Reminders on time",
-                        body = "Allow notifications and exact alarms so a reminder arrives when it should, even in Airplane Mode.",
-                        primary = "Allow reminders",
+                        title = Texts.FIRST_REMINDERS.title,
+                        body = Texts.FIRST_REMINDERS.body,
+                        primary = Texts.FIRST_REMINDERS.primary,
                         onPrimary = { if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else { askExactAlarms(); finishFirstRun() } },
-                        secondary = "Not now",
+                        secondary = Texts.FIRST_REMINDERS.secondary,
                         onSecondary = { finishFirstRun() },
                         bell = true,
                     )

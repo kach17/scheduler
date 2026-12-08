@@ -18,6 +18,7 @@ data class ItemEntity(
     val earliestStart: String?,
     val status: String,
     val doneDates: String,
+    val skippedDates: String,
     val missedAcknowledged: Boolean,
     val recFreq: String?,
     val recInterval: Int,
@@ -36,13 +37,20 @@ interface ItemDao {
     @Query("DELETE FROM items WHERE id = :id") fun delete(id: Long)
 }
 
-@Database(entities = [ItemEntity::class], version = 1, exportSchema = false)
+@Database(entities = [ItemEntity::class], version = 2, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun items(): ItemDao
 
     companion object {
         fun open(context: Context): AppDb =
-            Room.databaseBuilder(context.applicationContext, AppDb::class.java, "scheduler.db").build()
+            Room.databaseBuilder(context.applicationContext, AppDb::class.java, "scheduler.db").addMigrations(MIGRATION_1_2).build()
+
+        /** v2: skipped occurrences of recurring items. */
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE items ADD COLUMN skippedDates TEXT NOT NULL DEFAULT ''")
+            }
+        }
     }
 }
 
@@ -50,7 +58,7 @@ fun Item.toEntity() = ItemEntity(
     id = id, kind = kind.name, title = title, description = description,
     start = Codec.dt(start), end = Codec.dt(end), estimateMin = Codec.minutes(estimate),
     deadline = Codec.dt(deadline), earliestStart = Codec.dt(earliestStart),
-    status = status.name, doneDates = Codec.dates(doneDates), missedAcknowledged = missedAcknowledged,
+    status = status.name, doneDates = Codec.dates(doneDates), skippedDates = Codec.dates(skippedDates), missedAcknowledged = missedAcknowledged,
     recFreq = recurrence?.freq?.name, recInterval = recurrence?.interval ?: 1,
     recDays = Codec.weekdays(recurrence?.weekdays ?: emptySet()),
     reminders = Codec.reminders(reminders), calendarEventId = calendarEventId,
@@ -61,7 +69,7 @@ fun ItemEntity.toItem() = Item(
     id = id, kind = Kind.valueOf(kind), title = title, description = description,
     start = Codec.dt(start), end = Codec.dt(end), estimate = Codec.minutes(estimateMin),
     deadline = Codec.dt(deadline), earliestStart = Codec.dt(earliestStart),
-    status = Status.valueOf(status), doneDates = Codec.dates(doneDates), missedAcknowledged = missedAcknowledged,
+    status = Status.valueOf(status), doneDates = Codec.dates(doneDates), skippedDates = Codec.dates(skippedDates), missedAcknowledged = missedAcknowledged,
     recurrence = recFreq?.let { Recurrence(Freq.valueOf(it), recInterval, Codec.weekdays(recDays)) },
     reminders = Codec.reminders(reminders), calendarEventId = calendarEventId,
     created = Codec.dt(created)!!, modified = Codec.dt(modified)!!,

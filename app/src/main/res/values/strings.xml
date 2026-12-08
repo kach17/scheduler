@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Scheduler</string>
+    <string name="widget_description">What is next, and a mic to jot a thought without opening the app</string>
+    <string name="widget_mic">Jot a thought</string>
 </resources>

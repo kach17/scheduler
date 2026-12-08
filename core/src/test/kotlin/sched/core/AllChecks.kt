@@ -48,7 +48,19 @@ private inline fun <reified T> Outcome.expect(): T {
     return this
 }
 
+// ---- golden corpus: one line per sentence, so every parsing failure we meet stays fixed ----
+
+
+
 fun main() {
+    check("parser: corpus (every sentence we have met, parsed as expected)") {
+        val bad = CORPUS.lines().filter { " => " in it }.mapNotNull { line ->
+            val (input, want) = line.split(" => ", limit = 2)
+            val got = brief(parser.parse(input, NOW))
+            if (got == want.trim()) null else "$input\n          want $want\n          got  $got"
+        }
+        isTrue(bad.isEmpty(), "\n        " + bad.joinToString("\n        "))
+    }
     // ------------------------------------------------------------------ parser
     check("parse: Add an appointment tomorrow at 10") {
         val c = parser.parse("Add an appointment tomorrow at 10.", NOW) as Command.CreateAppointment
@@ -204,6 +216,92 @@ fun main() {
         val p = e.svc.say("read for 30 minutes").saved()
         eq(p.start, dt(8, 7, 0))
     }
+    check("slots: a date or daypart narrows where a task lands, and is never dropped") {
+        val e = Env()
+        eq(e.svc.say("call mom tomorrow").saved().start!!.toLocalDate(), D(8), "date-only task lands on that day")
+        val m = e.svc.say("call dad tomorrow morning").saved().start!!
+        isTrue(m.toLocalDate() == D(8) && m.hour in 6..11, "morning window, got $m")
+        val ev = e.svc.say("run tomorrow evening").saved().start!!
+        isTrue(ev.toLocalDate() == D(8) && ev.hour in 17..21, "evening window, got $ev")
+        val tn = e.svc.say("tidy up tonight").saved().start!!
+        isTrue(tn.toLocalDate() == D(7) && tn.hour in 18..22, "tonight window, got $tn")
+    }
+    check("slots: a full daypart falls back to the rest of that day") {
+        val e = Env(); e.busy += TimeRange(dt(8, 6), dt(8, 12))
+        val p = e.svc.say("call mom tomorrow morning").saved().start!!
+        eq(p.toLocalDate(), D(8)); isTrue(p.hour >= 12, "after the busy morning, got $p")
+    }
+    check("intents: a sentence is claimed by one intent, or the overlap is declared and the earlier one wins") {
+        // Overlaps we accept on purpose. The first name is earlier in the list, so it wins.
+        val declared = mapOf(
+            "next+question" to "'what's next' is a question word but is about the schedule",
+            "query+question" to "'what/how ... on friday' is a schedule question; any other question is not",
+            "shift+reschedule" to "'move X 15 minutes later' is a shift, 'move X to 5pm' a reschedule",
+        )
+        val undeclared = CORPUS.lines().filter { " => " in it }.map { it.substringBefore(" => ") }.mapNotNull { sentence ->
+            val c = parser.claimedBy(sentence, NOW)
+            if (c.size > 1 && c.joinToString("+") !in declared) "$sentence -> ${c.joinToString("+")}" else null
+        }
+        isTrue(undeclared.isEmpty(), "undeclared overlaps; reorder the intents or declare the overlap:\n        " + undeclared.joinToString("\n        "))
+    }
+    check("effects: every command does what effectOf declares") {
+        // One example per command. A new command needs a line here, and must behave as declared.
+        fun world() = Env().also { e ->
+            e.appt("Dentist", dt(9, 10)); e.task("Report", null, 30)
+            e.repo.save(Item(kind = Kind.APPOINTMENT, title = "Judo", start = dt(8, 19, 15), end = dt(8, 20, 45), recurrence = Recurrence(Freq.WEEKLY, 1, setOf(DayOfWeek.TUESDAY))))
+        }
+        val examples = mapOf(
+            "call mom at 4pm" to Effect.APPLY, "dentist appointment tomorrow at 3pm" to Effect.APPLY, "remind me at 5pm to stretch" to Effect.APPLY,
+            "finish the report" to Effect.APPLY, "skip judo" to Effect.APPLY,
+            "move the dentist to 3pm tomorrow" to Effect.CONFIRM, "push the dentist back by 30 minutes" to Effect.CONFIRM, "cancel the dentist" to Effect.CONFIRM,
+            "what's on tomorrow" to Effect.READ, "what is the capital of france" to Effect.READ,
+        )
+        val seen = mutableSetOf<String>()
+        for ((say, want) in examples) {
+            val cmd = parser.parse(say, NOW)
+            eq(effectOf(cmd), want, "declared effect of '$say'")
+            val out = world().svc.handle(cmd)
+            val got = when (out) { is Outcome.Applied -> Effect.APPLY; is Outcome.Proposed -> Effect.CONFIRM; else -> Effect.READ }
+            eq(got, want, "'$say' -> $out")
+            seen += cmd::class.simpleName!!
+        }
+        eq(seen.size, 10, "one example for each of the 10 command types: $seen")
+    }
+    check("skip: one occurrence of a repeating item, then the next is untouched") {
+        val e = Env()
+        val judo = e.repo.save(Item(kind = Kind.APPOINTMENT, title = "Judo", start = dt(8, 19, 15), end = dt(8, 20, 45),
+            recurrence = Recurrence(Freq.WEEKLY, 1, setOf(DayOfWeek.TUESDAY))))
+        val a = e.svc.say("skip judo").expect<Outcome.Applied>()
+        eq(a.changes.single().after!!.skippedDates, setOf(D(8)), "next Tuesday skipped")
+        eq(judo.occurrencesBetween(dt(7, 0), dt(16, 0)).size, 2, "before skipping")
+        eq(a.changes.single().after!!.occurrencesBetween(dt(7, 0), dt(16, 0)).map { it.date }, listOf(D(15)), "after skipping")
+        e.svc.undo(a)
+        eq(e.repo.get(judo.id)!!.skippedDates, emptySet<LocalDate>(), "undo restores")
+    }
+    check("skip: a named day, and a day with no occurrence says so") {
+        val e = Env()
+        e.repo.save(Item(kind = Kind.APPOINTMENT, title = "Judo", start = dt(8, 19, 15), end = dt(8, 20, 45),
+            recurrence = Recurrence(Freq.WEEKLY, 1, setOf(DayOfWeek.TUESDAY))))
+        eq(e.svc.say("skip judo on december 15").expect<Outcome.Applied>().changes.single().after!!.skippedDates, setOf(D(15)))
+        e.svc.say("skip judo wednesday").expect<Outcome.Invalid>()     // Judo is on Tuesdays
+    }
+    check("skip: a single item is left out, not deleted") {
+        val e = Env(); e.appt("Dentist", dt(9, 10))
+        eq(e.svc.say("skip the dentist").expect<Outcome.Applied>().changes.single().after!!.status, Status.SKIPPED)
+    }
+    check("shift: moves an item by the amount and never silently") {
+        val e = Env(); e.appt("Meeting", dt(7, 14), 60)
+        val p = e.svc.say("push the meeting back by 30 minutes").expect<Outcome.Proposed>()
+        eq(p.proposal.changes.single().after!!.start, dt(7, 14, 30))
+        eq(p.proposal.changes.single().after!!.end, dt(7, 15, 30))
+        val q = e.svc.say("move the meeting 15 minutes earlier").expect<Outcome.Proposed>()
+        eq(q.proposal.changes.single().after!!.start, dt(7, 13, 45))
+    }
+    check("shift: refuses the past and crossing midnight") {
+        val e = Env(); e.appt("Early", dt(7, 8, 30), 30); e.appt("Late", dt(7, 23, 30), 30)
+        e.svc.say("move early 1 hour earlier").expect<Outcome.Invalid>()
+        e.svc.say("push late back by an hour").expect<Outcome.Invalid>()
+    }
     check("slots: never in the past, never overlapping (property)") {
         val e = Env(); e.appt("A", dt(7, 9), 45); e.appt("B", dt(7, 11), 120); e.busy += TimeRange(dt(7, 14), dt(7, 15))
         val taken = mutableListOf<TimeRange>()
@@ -310,6 +408,21 @@ fun main() {
         val a = e.svc.say("what do I have tomorrow").expect<Outcome.Agenda>()
         eq(a.entries.map { it.item.title }, listOf("Pills", "Dentist"))
         eq(e.svc.say("show my tasks").expect<Outcome.Pending>().tasks.size, 1)
+    }
+    check("query: what's next is its own short question, not the day's list") {
+        for (q in listOf("what's next", "What's next?", "what is next", "what now", "what do I do now", "what's up next"))
+            eq((parser.parse(q, NOW) as Command.Query).scope, QueryScope.NEXT, q)
+        eq((parser.parse("what do I have today", NOW) as Command.Query).scope, QueryScope.SCHEDULE)
+        eq((parser.parse("what do I have next week", NOW) as Command.Query).scope, QueryScope.SCHEDULE)
+        val e = Env(); e.appt("Dentist", dt(7, 15)); val done = e.appt("Gym", dt(7, 9))
+        e.svc.handle(Command.Complete("Gym"), chosen = done)
+        val n = e.svc.say("what's next").expect<Outcome.Next>()
+        eq(n.now, NOW); eq(n.entries.map { it.item.title }, listOf("Dentist"))
+    }
+    check("reminders can be marked done like anything else") {
+        val e = Env(); val r = e.repo.save(Item(kind = Kind.REMINDER, title = "Pills", start = dt(7, 9), end = dt(7, 9)))
+        e.svc.handle(Command.Complete("Pills"), chosen = r).expect<Outcome.Applied>()
+        eq(e.repo.get(r.id)!!.status, Status.DONE)
     }
     check("tasks: recurring task asks for a time if missing; creates series") {
         val e = Env()

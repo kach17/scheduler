@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import sched.app.SchedApp
+import sched.app.widget.WidgetRefresh
 import sched.core.Command
 import kotlin.concurrent.thread
 
@@ -17,7 +18,8 @@ class ReminderReceiver : BroadcastReceiver() {
             try {
                 val id = intent.getLongExtra(Reminders.EXTRA_ITEM, 0)
                 when (intent.action) {
-                    Reminders.ACTION_FIRE -> graph.reminders.fireDue()
+                    WidgetRefresh.ACTION_WIDGET -> graph.widget.update()
+                    Reminders.ACTION_FIRE -> { graph.reminders.fireDue(); graph.widget.update() }
                     Reminders.ACTION_SNOOZE_FIRE -> graph.reminders.showItem(id)
                     Reminders.ACTION_SNOOZE -> graph.reminders.snooze(id, graph.settings().snoozeMinutes.first())
                     Reminders.ACTION_DONE -> {

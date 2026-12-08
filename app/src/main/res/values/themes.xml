@@ -5,4 +5,12 @@
         <item name="android:navigationBarColor">#EDEFF3</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
+
+    <!-- The capture bar: see-through, no dimming, no animation of its own. The bar is drawn by Compose. -->
+    <style name="Theme.Sched.Capture" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

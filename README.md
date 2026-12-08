@@ -2,14 +2,15 @@
 
 Offline, voice-controlled scheduler for people with ADHD. Kotlin, Jetpack Compose (Material 3 Expressive), Room, on-device SpeechRecognizer. Min Android 12. No cloud, no sync, no phone-calendar reading; calendar `.ics` files can be imported from Settings.
 
-## Layout (each layer only knows the one below it)
+## Layout (each layer only knows the one to its left; see `ARCHITECTURE.md`)
 
 | Layer | Path | Android? | Tested here? |
 |---|---|---|---|
-| core | `core/` – `ScheduleService`, `Parser`, `Outcome`, ports (`Clock`, `ItemRepository`, `BusyTimeSource`) | no | yes, 48 checks |
+| core | `core/` – `ScheduleService`, `Parser`, `Outcome`, ports (`Clock`, `ItemRepository`, `BusyTimeSource`) | no | yes, 63 checks |
 | logic | `app/.../logic` – `ContinuousLayout`, `IcsImport`, `StatusLine`, `Codec`, `VoiceWords` | no | yes |
-| presentation | `app/.../presentation` – `Assistant`, `OutcomePresenter`, `Panel`/`UiState`, `HoldToTalk`, `Choices`, `SettingsModel`, `CalendarImport`, `Texts`, ports `SpeechInput`/`SpeechOutput` | no | yes |
-| platform | `app/.../platform` – `SpeechListener`, `Speaker`, `Reminders`, receivers, `Prefs` | yes | no |
+| presentation | `app/.../presentation` – `Assistant`, `OutcomePresenter`, `Panel`/`UiState`, `HoldToTalk`, `Choices`, `SettingsModel`, `CalendarImport`, `Texts`, `CaptureSession`, `SavedLine`, ports `SpeechInput`/`SpeechOutput` | no | yes |
+| platform | `app/.../platform` – `SpeechListener`, `Speaker`, `Reminders`, receivers, `Prefs`, `Threads` | yes | no |
+| widget | `app/.../widget` – Glance widget, `WidgetRefresh`; `CaptureActivity` + `ui/CaptureScreen` (the capture bar) | yes | no (the logic behind them is) |
 | data | `app/.../data` – Room | yes | no |
 | ui | `app/.../ui` – thin `MainViewModel`, Compose screens, shared parts | yes | no |
 

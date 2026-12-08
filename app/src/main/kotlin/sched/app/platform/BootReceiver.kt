@@ -11,6 +11,6 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val graph = (context.applicationContext as SchedApp).graph
         val pending = goAsync()
-        thread { try { graph.reminders.rearm() } finally { pending.finish() } }
+        thread { try { graph.reminders.rearm(); graph.widget.update() } finally { pending.finish() } }
     }
 }

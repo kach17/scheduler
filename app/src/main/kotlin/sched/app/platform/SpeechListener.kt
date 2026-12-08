@@ -13,8 +13,10 @@ import java.util.Locale
 /**
  * On-device speech recognition only. There is no network or cloud fallback: if the phone has no
  * on-device recognizer, [available] is false and the UI says so. Must be used on the main thread.
+ * `pauseMs` (capture from the widget only) asks the recognizer to treat that much silence as the end of the sentence.
+ * It is a hint the recognizer may ignore; the check is on a real phone.
  */
-class SpeechListener(private val context: Context) : SpeechInput {
+class SpeechListener(private val context: Context, private val pauseMs: Long? = null) : SpeechInput {
     private var recognizer: SpeechRecognizer? = null
 
     override fun available(): Boolean = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
@@ -50,6 +52,10 @@ class SpeechListener(private val context: Context) : SpeechInput {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            pauseMs?.let {
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, it)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, it)
+            }
         }
         r.startListening(intent)
     }

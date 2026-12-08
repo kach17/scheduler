@@ -12,6 +12,9 @@ data class IcsEvent(val title: String, val start: LocalDateTime, val end: LocalD
  * Pure Kotlin, so it is unit-checked here.
  */
 object IcsImport {
+    /** Title for a calendar event that has none. It becomes the item's title, so it is data, not interface wording. */
+    private const val UNTITLED = "Event"
+
     fun parse(text: String, zone: ZoneId): List<IcsEvent> {
         val lines = unfold(text)
         val out = ArrayList<IcsEvent>()
@@ -50,7 +53,7 @@ object IcsImport {
             ?: p["DURATION"]?.let { duration(it.second)?.let(start::plus) }
             ?: start
         if (end.isBefore(start)) return null
-        val title = unescape(p["SUMMARY"]?.second ?: "").ifBlank { "Event" }
+        val title = unescape(p["SUMMARY"]?.second ?: "").ifBlank { UNTITLED }
         return IcsEvent(title, start, end, p["RRULE"]?.let { rule(it.second) })
     }
 

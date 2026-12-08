@@ -2,9 +2,13 @@ package sched.app.presentation
 
 import sched.app.logic.VoiceWords
 import sched.core.*
+import java.time.LocalDateTime
 
 /** What the timeline needs: the coming days' items and how many tasks are waiting. */
 data class Snapshot(val entries: List<Occurrence>, val waiting: Int)
+
+/** Where sentences the app did not understand are kept, on the device only, so real use can grow the parser's corpus. */
+fun interface SentenceLog { fun add(text: String) }
 
 /**
  * The conversation with the core: typed or spoken text in, a [Presentation] out. It remembers only what a
@@ -16,10 +20,13 @@ class Assistant(
     private val parser: Parser,
     private val clock: Clock,
     private val horizonDays: Int = HORIZON_DAYS,
+    private val unrecognised: SentenceLog = SentenceLog { },
 ) {
     private var editTarget: Item? = null
     private var lastCommand: Command? = null
     private var retryExtended: (() -> Outcome)? = null
+    /** The last thing created and applied, while its Undo is still on screen: a spoken correction replaces it. */
+    private var lastCreated: Pair<Command, Outcome.Applied>? = null
 
     fun snapshot(): Snapshot {
         val now = clock.now()
@@ -38,11 +45,29 @@ class Assistant(
             VoiceWords.Answer.OTHER -> {}
         }
         val now = clock.now()
+        if (context !is Panel.Ask) correction(text, now)?.let { return it }
         val cmd = if (context is Panel.Ask) parser.answer(context.pending.command, context.pending.slot, text, now)
                   else { editTarget = null; retryExtended = null; parser.parse(text, now) }
         lastCommand = cmd
-        return OutcomePresenter.present(service.handle(cmd, chosen = if (context is Panel.Ask) editTarget else null))
+        val outcome = service.handle(cmd, chosen = if (context is Panel.Ask) editTarget else null)
+        if (outcome is Outcome.Unrecognized) unrecognised.add(text)
+        lastCreated = if (outcome is Outcome.Applied && cmd.isCreation()) cmd to outcome else null
+        return OutcomePresenter.present(outcome)
     }
+
+    /** "No, Thursday": take back what was just created and create it again with the fix. */
+    private fun correction(text: String, now: LocalDateTime): Presentation? {
+        val (last, applied) = lastCreated ?: return null
+        val fixed = Correction.apply(last, text, now) ?: return null
+        service.undo(applied)
+        lastCreated = null
+        val outcome = service.handle(fixed)
+        lastCommand = fixed
+        lastCreated = if (outcome is Outcome.Applied) fixed to outcome else null
+        return OutcomePresenter.present(outcome)
+    }
+
+    private fun Command.isCreation() = this is Command.CreateAppointment || this is Command.CreateTask || this is Command.AddReminder
 
     fun confirm(p: Proposal): Presentation = OutcomePresenter.present(service.commit(p))
 
@@ -75,7 +100,7 @@ class Assistant(
     fun undo(applied: Outcome.Applied) = service.undo(applied)
 
     /** The sheet was closed: drop what a follow-up would have needed. */
-    fun forget() { editTarget = null }
+    fun forget() { editTarget = null; lastCreated = null }
 
     companion object { const val HORIZON_DAYS = 7 }
 }

@@ -2,6 +2,7 @@
 
 package sched.app.ui
 
+import sched.core.Fmt
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,7 +71,7 @@ private fun ColumnScope.CaptureContent(vm: MainViewModel, panel: Panel) {
             SheetTitle(Texts.WHICH_ONE)
             Spacer(Modifier.height(8.dp))
             SegmentedList(panel.ambiguous.candidates) { item, first, last ->
-                ListRow(item.title, first, last, onClick = { vm.pick(item) }, trailing = item.start?.let { { TrailingText(it.toLocalTime().toString().take(5)) } })
+                ListRow(item.title, first, last, onClick = { vm.pick(item) }, trailing = item.start?.let { { TrailingText(Fmt.time(it)) } })
             }
         }
         is Panel.Info -> {
@@ -121,8 +122,8 @@ private fun Warning(text: String) {
 
 @Composable
 private fun EditContent(vm: MainViewModel, occ: Occurrence) {
-    val start = occ.range.start.toLocalTime().toString().take(5)
-    val time = if (occ.item.kind == Kind.REMINDER) start else "$start – ${occ.range.end.toLocalTime().toString().take(5)}"
+    val start = Fmt.time(occ.range.start)
+    val time = if (occ.item.kind == Kind.REMINDER) start else "$start – ${Fmt.time(occ.range.end)}"
     SheetTitle(occ.item.title.ifBlank { Texts.UNTITLED })
     SheetText(time)
     ListRow(

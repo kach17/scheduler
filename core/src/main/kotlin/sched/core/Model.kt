@@ -80,6 +80,8 @@ data class Item(
     val earliestStart: LocalDateTime? = null,
     val status: Status = Status.PENDING,
     val doneDates: Set<LocalDate> = emptySet(),
+    /** Occurrences of a recurring item that were skipped: not done, simply not happening. */
+    val skippedDates: Set<LocalDate> = emptySet(),
     val missedAcknowledged: Boolean = false,
     val recurrence: Recurrence? = null,
     val reminders: List<ReminderRule> = emptyList(),
@@ -107,7 +109,7 @@ fun Item.occurrencesBetween(from: LocalDateTime, to: LocalDateTime): List<Occurr
     }
     return rec.datesBetween(s.toLocalDate(), from.toLocalDate().minusDays(1), to.toLocalDate())
         .map { d -> d.atTime(s.toLocalTime()).let { st -> Occurrence(this, TimeRange(st, st.plus(len)), d, d in doneDates) } }
-        .filter { inWindow(it.range) }
+        .filter { it.date !in skippedDates && inWindow(it.range) }
 }
 
 internal fun minDt(a: LocalDateTime, b: LocalDateTime) = if (a.isBefore(b)) a else b

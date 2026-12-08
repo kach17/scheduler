@@ -22,6 +22,34 @@ private fun occ(title: String, sh: Int, sm: Int, eh: Int, em: Int, kind: Kind = 
 }
 
 fun main() {
+    // ---- wording the overlay, the widget and the spoken answer use
+    check("saved line: today, tomorrow, later") {
+        fun applied(start: LocalDateTime?) = Outcome.Applied("x", listOf(Change(null, Item(kind = Kind.TASK, title = "Call mom", start = start))))
+        eq(SavedLine.of(applied(NOW.withHour(16)), NOW), "Saved · Call mom · 16:00")
+        eq(SavedLine.of(applied(NOW.plusDays(1).withHour(9)), NOW), "Saved · Call mom · Tomorrow 09:00")
+        eq(SavedLine.of(applied(NOW.plusDays(4).withHour(9)), NOW), "Saved · Call mom · Fri 11 Dec 09:00")
+        eq(SavedLine.of(applied(null), NOW), "Saved · Call mom")
+    }
+    check("saved line: anything that is not a new item keeps its own summary") {
+        val it0 = Item(id = 1, kind = Kind.TASK, title = "A", start = NOW)
+        eq(SavedLine.of(Outcome.Applied("Done: A", listOf(Change(it0, it0.copy(status = Status.DONE)))), NOW), "Done: A")
+    }
+    check("spoken next: one short sentence with absolute times") {
+        eq(Texts.spokenNext(NowStatus.Clear, NOW), "Nothing planned.")
+        eq(Texts.spokenNext(NowStatus.Upcoming(Duration.ofMinutes(90), "Dentist"), NOW), "Dentist at 10:30")
+        eq(Texts.spokenNext(NowStatus.Upcoming(Duration.ZERO, "Pills"), NOW), "Pills now")
+        eq(Texts.spokenNext(NowStatus.Running(Duration.ofMinutes(50), "Write"), NOW), "Write until 09:50")
+    }
+    check("what's next is answered with the first open thing, not a list") {
+        val p = OutcomePresenter.present(Outcome.Next(NOW, listOf(occ("Dentist", 15, 0, 16, 0), occ("Call", 11, 0, 11, 30))))
+        eq(p.say, "Call at 11:00")
+        eq(OutcomePresenter.present(Outcome.Next(NOW, emptyList())).say, "Nothing planned.")
+    }
+    check("widget text: running, next, nothing, absolute times") {
+        eq(Texts.widget(NowStatus.Running(Duration.ofMinutes(60), "Write report"), NOW), Texts.WidgetText("Now · until 10:00", "Write report"))
+        eq(Texts.widget(NowStatus.Upcoming(Duration.ofHours(6), "Dentist"), NOW), Texts.WidgetText("Next", "Dentist 15:00"))
+        eq(Texts.widget(NowStatus.Clear, NOW), Texts.WidgetText("Today", "Nothing planned"))
+    }
     check("status: nothing planned") { eq(StatusLine.of(NOW, emptyList()), NowStatus.Clear) }
     check("status: next in 10 min") { eq(StatusLine.of(NOW, listOf(occ("Call mom", 9, 10, 9, 40))), NowStatus.Upcoming(Duration.ofMinutes(10), "Call mom")) }
     check("status: during an event") { eq(StatusLine.of(NOW, listOf(occ("Write", 8, 30, 9, 50))), NowStatus.Running(Duration.ofMinutes(50), "Write")) }
@@ -170,6 +198,37 @@ END:VCALENDAR"""
         val svc = ScheduleService(repo, NoBusyTime, clock, { Settings() }, ChangeListener { })
         return Triple(repo, svc, Assistant(svc, Parser(), clock))
     }
+    check("assistant: only sentences it did not understand go to the log") {
+        val (_, svc, _) = env()
+        val logged = mutableListOf<String>()
+        val a = Assistant(svc, Parser(), FixedClock(NOW), unrecognised = SentenceLog { logged += it })
+        a.submit("what is the capital of france", Panel.None)
+        a.submit("call mom tomorrow at 4pm", Panel.None)
+        a.submit("how long is the meeting", Panel.None)
+        eq(logged, listOf("what is the capital of france", "how long is the meeting"))
+    }
+    check("assistant: a spoken correction replaces the last creation, once") {
+        val (repo, _, a) = env()
+        a.submit("Dentist appointment tomorrow at 3pm", Panel.None)
+        val p = a.submit("no, Thursday", Panel.None)!!
+        check2(p.undo != null, "applied again with undo")
+        eq(repo.all().size, 1)
+        val start = repo.all().single().start!!
+        eq(start.dayOfWeek, java.time.DayOfWeek.THURSDAY); eq(start.toLocalTime(), LocalTime.of(15, 0))
+        a.submit("I meant 5pm", Panel.None)
+        eq(repo.all().single().start!!.toLocalTime(), LocalTime.of(17, 0)); eq(repo.all().size, 1)
+        a.forget()
+        a.submit("no, Friday", Panel.None)
+        eq(repo.all().size, 1)
+    }
+    check("assistant: a correction needs something to correct, and nothing else in it") {
+        val (repo, _, a) = env()
+        a.submit("no, Thursday", Panel.None)
+        eq(repo.all().size, 0)
+        a.submit("call mom tomorrow at 4pm", Panel.None)
+        a.submit("no I need to buy milk at 5pm", Panel.None)
+        eq(repo.all().size, 2)
+    }
     check("assistant: a clean appointment is applied at once and can be undone") {
         val (repo, svc, a) = env()
         val p = a.submit("Dentist appointment tomorrow at 3", Panel.None)!!
@@ -222,6 +281,70 @@ END:VCALENDAR"""
         eq(OutcomePresenter.present(Outcome.Unrecognized("blah")).say, Texts.NOT_UNDERSTOOD_SPOKEN)
         eq(OutcomePresenter.present(Outcome.NotFound("x")).panel, Panel.Notice("I couldn't find \"x\"."))
     }
+    // ---- capture from the widget: one sentence, saved by itself
+    class FakeSpeech(var ok: Boolean = true) : SpeechInput {
+        var emit: ((SpeechEvent) -> Unit)? = null; var stopped = 0; var starts = 0
+        override fun available() = ok
+        override fun start(emit: (SpeechEvent) -> Unit) { starts++; this.emit = emit }
+        override fun finish() {}
+        override fun stop() { stopped++ }
+    }
+    val SyncWorker = object : Worker { override fun <T> run(job: () -> T, done: (T) -> Unit) = done(job()) }
+    class FakeTimer : Timer { var pending: (() -> Unit)? = null; var cancelled = 0
+        override fun after(ms: Long, block: () -> Unit): () -> Unit { pending = block; return { cancelled++; pending = null } } }
+    fun capture(speech: FakeSpeech = FakeSpeech()): Triple<CaptureSession, MutableList<CaptureState>, Pair<FakeSpeech, FakeTimer>> {
+        val (_, _, a) = env(); val states = mutableListOf<CaptureState>(); val timer = FakeTimer()
+        val s = CaptureSession(speech, a, FixedClock(NOW), timer, SyncWorker, { }) { states += it }
+        return Triple(s, states, speech to timer)
+    }
+    check("capture: says one sentence, it is saved by itself, shows the line, then closes") {
+        val (s, states, io) = capture(); val (speech, timer) = io
+        s.start(); speech.emit!!(SpeechEvent.Partial("call mom")); speech.emit!!(SpeechEvent.Final("call mom at 4 pm"))
+        val saved = states.last() as CaptureState.Saved
+        eq(saved.line, "Saved · Call mom · 16:00"); check2(saved.undo != null, "undo is offered")
+        timer.pending!!(); eq(states.last(), CaptureState.Closed)
+    }
+    check("capture: undo removes it and closes") {
+        val (repo, svc, a) = env(); val states = mutableListOf<CaptureState>(); val speech = FakeSpeech()
+        val s = CaptureSession(speech, a, FixedClock(NOW), FakeTimer(), SyncWorker, { }) { states += it }
+        s.start(); speech.emit!!(SpeechEvent.Final("call mom at 4 pm")); eq(repo.all().size, 1)
+        s.undo(); eq(repo.all().size, 0); eq(states.last(), CaptureState.Closed)
+    }
+    check("capture: silence closes quietly, with no message") {
+        val (s, states, io) = capture(); s.start(); io.first.emit!!(SpeechEvent.NoSpeech)
+        eq(states.last(), CaptureState.Closed); check2(states.none { it is CaptureState.Said }, "no message")
+    }
+    check("capture: a missing time is asked once in the same bar and the answer completes it") {
+        val (repo, _, a) = env(); val states = mutableListOf<CaptureState>(); val speech = FakeSpeech()
+        val s = CaptureSession(speech, a, FixedClock(NOW), FakeTimer(), SyncWorker, { }) { states += it }
+        s.start(); speech.emit!!(SpeechEvent.Final("remind me to take pills"))
+        val asking = states.last() as CaptureState.Listening; check2(asking.prompt != null, "question shown"); eq(speech.starts, 2)
+        speech.emit!!(SpeechEvent.Final("at 6 pm")); check2(states.last() is CaptureState.Saved, "saved after the answer"); eq(repo.all().size, 1)
+    }
+    check("capture: an unanswered question says nothing was saved, instead of vanishing") {
+        val (s, states, io) = capture(); s.start()
+        io.first.emit!!(SpeechEvent.Final("remind me to take pills")); io.first.emit!!(SpeechEvent.NoSpeech)
+        eq(states.last(), CaptureState.Said(Texts.CAPTURE_DROPPED))
+    }
+    check("capture: leaving the bar drops late speech, nothing is saved afterwards") {
+        val (repo, _, a) = env(); val states = mutableListOf<CaptureState>(); val speech = FakeSpeech()
+        val s = CaptureSession(speech, a, FixedClock(NOW), FakeTimer(), SyncWorker, { }) { states += it }
+        s.start(); s.cancel(); speech.emit!!(SpeechEvent.Final("call mom at 4 pm"))
+        eq(repo.all().size, 0); eq(states.last(), CaptureState.Closed); eq(states.count { it == CaptureState.Closed }, 1)
+    }
+    check("capture: no voice on this phone goes straight to the keyboard, typing saves the same way") {
+        val (repo, _, a) = env(); val states = mutableListOf<CaptureState>()
+        val s = CaptureSession(FakeSpeech(ok = false), a, FixedClock(NOW), FakeTimer(), SyncWorker, { }) { states += it }
+        s.start(); eq(states.last(), CaptureState.Typing(Texts.VOICE_UNAVAILABLE))
+        s.submitTyped("call mom at 4 pm"); check2(states.last() is CaptureState.Saved, "saved"); eq(repo.all().size, 1)
+    }
+    check("capture: what's next is answered aloud once and closes by itself") {
+        val (_, _, a) = env(); val states = mutableListOf<CaptureState>(); val said = mutableListOf<String>(); val speech = FakeSpeech(); val timer = FakeTimer()
+        val s = CaptureSession(speech, a, FixedClock(NOW), timer, SyncWorker, { said += it }) { states += it }
+        s.start(); speech.emit!!(SpeechEvent.Final("what's next"))
+        eq(states.last(), CaptureState.Said("Nothing planned.")); eq(said, listOf("Nothing planned.")); timer.pending!!(); eq(states.last(), CaptureState.Closed)
+    }
+
     check("import: preview counts new and duplicate events, add is one undoable change") {
         val (repo, svc, _) = env()
         val imp = CalendarImport(repo, svc, FixedClock(NOW), { ZoneId.of("Europe/Berlin") })
@@ -230,6 +353,31 @@ END:VCALENDAR"""
         val ap = imp.add(p)!!; eq(repo.all().size, 2)
         val again = imp.preview("a.ics", text); eq(again.fresh.size, 0); eq(again.duplicates, 2); eq(imp.add(again), null)
         svc.undo(ap); eq(repo.all().size, 0)
+    }
+
+    // ---- architecture rules, enforced by reading the sources (run from the project root)
+    // See ARCHITECTURE.md. A rule that is only written down drifts; these keep it true.
+    fun sources(dir: String): List<Pair<String, String>> =
+        java.io.File(dir).walkTopDown().filter { it.isFile && it.extension == "kt" }.map { it.path to it.readText() }.toList()
+    fun imports(src: String) = src.lines().filter { it.startsWith("import ") }.map { it.removePrefix("import ").trim() }
+    fun rule(name: String, dir: String, bad: (String) -> Boolean) = check("architecture: $name") {
+        val files = sources(dir); if (files.isEmpty()) { println("      (skipped: $dir not found, run from the project root)"); return@check }
+        val broken = files.flatMap { (f, src) -> imports(src).filter(bad).map { "$f imports $it" } }
+        check2(broken.isEmpty(), broken.joinToString("\n        "))
+    }
+    rule("core knows nothing about Android or the app", "core/src/main") { it.startsWith("android") || it.startsWith("sched.app") }
+    rule("logic knows only core (no Android, no presentation, no screens)", "app/src/main/kotlin/sched/app/logic") {
+        it.startsWith("android") || it.startsWith("sched.app.") && !it.startsWith("sched.app.logic")
+    }
+    rule("presentation knows core and logic only (no Android, no screens, no phone)", "app/src/main/kotlin/sched/app/presentation") {
+        it.startsWith("android") || it.startsWith("sched.app.ui") || it.startsWith("sched.app.platform") || it.startsWith("sched.app.widget") || it.startsWith("sched.app.data")
+    }
+    check("copy: every word the user reads comes from Texts") {
+        val literal = Regex("""(?:\bText\(|\btitle = |\bbody = |\bprimary = |\bsecondary = |contentDescription = |setContentTitle\(|setContentText\(|addAction\(0, )"[A-Za-z]""")
+        val files = sources("app/src/main/kotlin").filter { !it.first.endsWith("Texts.kt") }
+        if (files.isEmpty()) { println("      (skipped: run from the project root)"); return@check }
+        val broken = files.flatMap { (f, src) -> src.lines().mapIndexedNotNull { i, l -> if (literal.containsMatchIn(l)) "$f:${i + 1}: ${l.trim().take(80)}" else null } }.distinct()
+        check2(broken.isEmpty(), broken.joinToString("\n        "))
     }
 
     if (failures > 0) { println("\n$failures check(s) failed"); exitProcess(1) } else println("\nall app-logic checks passed")

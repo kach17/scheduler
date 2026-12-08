@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import sched.app.MainActivity
 import sched.app.R
 import sched.app.SchedApp
+import sched.app.presentation.Texts
 import sched.core.*
 import java.time.Duration
 import java.time.LocalDateTime
@@ -92,20 +93,20 @@ class Reminders(
         if (!nm.areNotificationsEnabled()) return
         val start = item.start?.toLocalDate()?.let { t.occurrence.atTime(item.start!!.toLocalTime()) } ?: now
         val text = when {
-            t.kind == TriggerKind.DEADLINE_WARNING -> item.deadline?.let { "Due ${it.toLocalTime().toString().take(5)}" } ?: "Due soon"
-            !start.isAfter(now.plusMinutes(1)) -> "Now"
-            else -> "In ${Duration.between(now, start).toMinutes().coerceAtLeast(1)} min, at ${start.toLocalTime().toString().take(5)}"
+            t.kind == TriggerKind.DEADLINE_WARNING -> Texts.dueAt(item.deadline)
+            !start.isAfter(now.plusMinutes(1)) -> Texts.NOW
+            else -> Texts.startsIn(Duration.between(now, start).toMinutes(), start)
         }
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), FLAGS)
         val b = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(item.title.ifBlank { "Reminder" })
+            .setContentTitle(item.title.ifBlank { Texts.REMINDER })
             .setContentText(text)
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
-        if (item.kind != Kind.REMINDER) b.addAction(0, "Done", action(ACTION_DONE, item.id, 2000))
-        b.addAction(0, "Snooze ${settings().snoozeMinutes.first()} min", action(ACTION_SNOOZE, item.id, 3000))
+        b.addAction(0, Texts.DONE, action(ACTION_DONE, item.id, 2000))
+        b.addAction(0, Texts.snooze(settings().snoozeMinutes.first()), action(ACTION_SNOOZE, item.id, 3000))
         nm.notify((item.id * 31 + t.occurrence.hashCode()).toInt(), b.build())
     }
 

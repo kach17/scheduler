@@ -1,7 +1,11 @@
 package sched.app.presentation
 
+import sched.core.Fmt
 import sched.app.logic.NowStatus
 import java.time.Duration
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Every sentence the app says or shows that is built in code lives here, in one place, so the wording
@@ -51,6 +55,9 @@ object Texts {
     const val TOMORROW = "Tomorrow"
     const val RELEASE_TO_SEND = "Release to send"
     const val HEARING = "…"
+    const val LISTENING = "Listening…"
+    const val TYPE_IT = "Type it"
+    const val CAPTURE_DROPPED = "Didn't catch that. Nothing saved."
     const val UNDO = "Undo"
     const val NOW = "Now"
     const val CANCEL = "Cancel"
@@ -85,13 +92,55 @@ object Texts {
         is NowStatus.Upcoming -> if (s.until.isZero) "${s.title} now" else "${s.title} in ${length(s.until)}"
     }
 
-    /** "45 min", "2 h", "1 h 20 min". */
-    fun length(d: Duration): String {
-        val m = maxOf(d.toMinutes(), 1)
-        return when {
-            m < 60 -> "$m min"
-            m % 60 == 0L -> "${m / 60} h"
-            else -> "${m / 60} h ${m % 60} min"
+    // ---- reminder notifications
+    const val REMINDER = "Reminder"
+    fun snooze(minutes: Int) = "Snooze $minutes min"
+    fun dueAt(deadline: LocalDateTime?) = deadline?.let { "Due ${Fmt.time(it)}" } ?: "Due soon"
+    fun startsIn(minutes: Long, at: LocalDateTime) = "In ${maxOf(minutes, 1)} min, at ${Fmt.time(at)}"
+
+    // ---- timeline
+    fun dayBegins(day: String) = "$day begins"
+
+    // ---- first run: three screens, one place for their words
+    data class FirstRunText(val title: String, val body: String, val primary: String, val secondary: String? = null)
+    val FIRST_MIC = FirstRunText("Hold to talk", "Hold the mic, say it, let go. Your voice is understood on this phone and never leaves it.", "Allow microphone")
+    val FIRST_PACK = FirstRunText("Voice needs a language pack", "This phone has no offline speech pack, so voice is off. You can still type everything. Adding the pack turns voice on.", "Add the language pack", "Type instead")
+    val FIRST_REMINDERS = FirstRunText("Reminders on time", "Allow notifications and exact alarms so a reminder arrives when it should, even in Airplane Mode.", "Allow reminders", "Not now")
+
+    private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+
+    /** "16:00", "Tomorrow 16:00", "Fri 11 Dec 16:00": the shortest wording that is still unambiguous. */
+    fun at(start: LocalDateTime, now: LocalDateTime): String {
+        val time = Fmt.time(start)
+        return when (start.toLocalDate()) {
+            now.toLocalDate() -> time
+            now.toLocalDate().plusDays(1) -> "Tomorrow $time"
+            else -> "${dayFmt.format(start)} $time"
         }
     }
+
+    /** The line the capture overlay shows after saving: "Saved · Call mom · 16:00". */
+    fun saved(title: String, whenText: String? = null) =
+        if (whenText == null) "Saved · $title" else "Saved · $title · $whenText"
+
+    /** Short spoken answer to "what's next?": one sentence, absolute times. */
+    fun spokenNext(s: NowStatus, now: LocalDateTime): String = when (s) {
+        NowStatus.Clear -> NOTHING_PLANNED
+        is NowStatus.Running -> "${s.title} until ${Fmt.time(now.plus(s.left))}"
+        is NowStatus.Upcoming -> if (s.until.isZero) "${s.title} now" else "${s.title} at ${Fmt.time(now.plus(s.until))}"
+    }
+
+    /** What the home-screen widget shows: a small label and one line. Absolute times, because it cannot refresh every minute. */
+    data class WidgetText(val label: String, val line: String)
+
+    fun widget(s: NowStatus, now: LocalDateTime): WidgetText = when (s) {
+        NowStatus.Clear -> WidgetText("Today", NOTHING_PLANNED.trimEnd('.'))
+        is NowStatus.Running -> WidgetText("Now · until ${Fmt.time(now.plus(s.left))}", s.title)
+        is NowStatus.Upcoming ->
+            if (s.until.isZero) WidgetText("Now", s.title)
+            else WidgetText("Next", "${s.title} ${Fmt.time(now.plus(s.until))}")
+    }
+
+    /** "45 min", "2 h", "1 h 20 min". */
+    fun length(d: Duration): String = Fmt.dur(d)
 }
