@@ -1,8 +1,6 @@
 package sched.app.widget
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -16,6 +14,8 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -85,7 +85,7 @@ class ScheduleWidget : GlanceAppWidget() {
         val ctx = LocalContext.current
         // The launcher's own corner size, so the widget and the blocks inside it stay concentric on every phone.
         val outer = ctx.resources.getDimension(android.R.dimen.system_app_widget_background_radius) / ctx.resources.displayMetrics.density
-        if (size.width < STRIP_FROM) Tile(outer.dp) else Blocks(ctx, snap, size.height.value, outer.dp, (outer - WidgetLayout.PAD).coerceAtLeast(8f).dp)
+        if (size.width < STRIP_FROM) Tile(outer.dp) else Blocks(snap, size.height.value, outer.dp, (outer - WidgetLayout.PAD).coerceAtLeast(8f).dp)
     }
 
     /** Narrow: the mic alone, tonal, so it sits among the icons instead of shouting. */
@@ -99,14 +99,14 @@ class ScheduleWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun Blocks(ctx: Context, snap: Snapshot, heightDp: Float, outer: Dp, inner: Dp) {
+    private fun Blocks(snap: Snapshot, heightDp: Float, outer: Dp, inner: Dp) {
         val blocks = WidgetLayout.build(snap.now, snap.entries, heightDp)
         Column(modifier = GlanceModifier.fillMaxSize().background(GlanceTheme.colors.primaryContainer).cornerRadius(outer).padding(WidgetLayout.PAD.dp)) {
             blocks.forEachIndexed { i, b ->
                 if (i > 0) Spacer(GlanceModifier.height(WidgetLayout.GAP.dp))
-                if (!b.footer) Block(ctx, b, inner, GlanceModifier.fillMaxWidth())
+                if (!b.footer) Block(b, inner, GlanceModifier.fillMaxWidth())
                 else Row(modifier = GlanceModifier.fillMaxWidth().height(WidgetLayout.MIC.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Block(ctx, b, inner, GlanceModifier.defaultWeight())
+                    Block(b, inner, GlanceModifier.defaultWeight())
                     Spacer(GlanceModifier.width(FOOT_GAP))
                     // The same rounded square as before, set apart from the block by a slightly wider gap so it reads as its own control.
                     Box(
@@ -120,27 +120,22 @@ class ScheduleWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun Block(ctx: Context, b: WidgetBlock, inner: Dp, modifier: GlanceModifier) {
+    private fun Block(b: WidgetBlock, inner: Dp, modifier: GlanceModifier) {
         val label = if (b.current) GlanceTheme.colors.onPrimary else GlanceTheme.colors.primary
         val title = if (b.current) GlanceTheme.colors.onPrimary else GlanceTheme.colors.onSurface
         Column(
             modifier = modifier.height(b.heightDp.dp).background(if (b.current) GlanceTheme.colors.primary else GlanceTheme.colors.surface)
-                .cornerRadius(inner).padding(horizontal = 16.dp, vertical = 8.dp).clickable(open(ctx, b.occ)),
+                .cornerRadius(inner).padding(horizontal = 16.dp, vertical = 8.dp).clickable(open(b.occ)),
         ) {
             Text(b.label, maxLines = 1, style = TextStyle(color = label, fontSize = 12.sp, fontWeight = FontWeight.Medium))
             Text(b.title, maxLines = 1, style = TextStyle(color = title, fontSize = 16.sp, fontWeight = FontWeight.Medium))
         }
     }
 
-    /** An item opens the app at its edit form; the "nothing planned" block just opens the app. */
-    private fun open(ctx: Context, occ: Occurrence?): Action {
-        if (occ == null) return actionStartActivity<MainActivity>()
-        val start = occ.range.start.atZone(ZoneId.systemDefault()).toEpochSecond()
-        // The address makes each item's intent distinct: extras alone do not, and the system would reuse one for all of them.
-        val intent = Intent(ctx, MainActivity::class.java).setData(Uri.parse("sched://item/${occ.item.id}/$start"))
-            .putExtra(MainActivity.EXTRA_ITEM, occ.item.id).putExtra(MainActivity.EXTRA_START, start)
-        return actionStartActivity(intent)
-    }
+    /** An item opens the app at its edit form; the "nothing planned" block just opens the app. The parameters reach the activity as intent extras. */
+    private fun open(occ: Occurrence?): Action =
+        if (occ == null) actionStartActivity<MainActivity>()
+        else actionStartActivity<MainActivity>(actionParametersOf(ITEM to occ.item.id, START to occ.range.start.atZone(ZoneId.systemDefault()).toEpochSecond()))
 
     @Composable
     private fun Mic(tint: ColorProvider, size: Dp) = Image(
@@ -152,6 +147,8 @@ class ScheduleWidget : GlanceAppWidget() {
 
     private companion object {
         val STRIP_FROM = 160.dp
+        val ITEM = ActionParameters.Key<Long>(MainActivity.EXTRA_ITEM)
+        val START = ActionParameters.Key<Long>(MainActivity.EXTRA_START)
         val FOOT_GAP = 6.dp
     }
 }
