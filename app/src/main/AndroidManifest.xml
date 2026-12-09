@@ -10,7 +10,9 @@
     <application
         android:name=".SchedApp"
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.Sched">
 
@@ -19,6 +21,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- The capture bar from the widget: see-through, its own task, never in Recents, never shows the app. -->

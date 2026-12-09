@@ -190,7 +190,8 @@ for f, raw in srcs.items():
         problems.append((f, code.count('\n', 0, m.start()) + 1, f"{name} is used but not imported (it lives in {pk[0]})"))
     # calls
     for m in re.finditer(r'(?<![\w])(\.?)([A-Za-z_]\w*)\s*(?:<[^<>()]*>)?\s*\(', t):
-        dotted, name = m.group(1) == '.', m.group(2)
+        name = m.group(2)
+        dotted = m.group(1) == '.' or (m.start(2) > 0 and t[m.start(2) - 1] == '.')   # a member (Defaults.Name(...)) is not a stock top-level call
         if name in app_funcs or name in app_names: continue
         if name not in idx.funcs:
             if (not dotted and name[0].isupper() and 'androidx.compose.material3' in wild and name not in all_imported

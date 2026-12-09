@@ -38,7 +38,7 @@ fun CaptureScreen(
         { AppIconButton(onClick = onKeyboard, label = Texts.TYPE) { KeyboardGlyph() } }
     } else null
     val trailing: (@Composable RowScope.() -> Unit)? =
-        if (state is CaptureState.Listening) { { LoadingIndicator(modifier = Modifier.size(Measure.Indicator).padding(end = Space.S), color = cs.primary) } } else null
+        if (state is CaptureState.Listening) { { Busy(Ink.Accent, Modifier.padding(end = Space.S)) } } else null
     Box(Modifier.fillMaxSize().scrim(onOutside)) {
         val spot = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(start = Space.L, end = Space.L, bottom = Space.Xl).fillMaxWidth()
         // Saved or answered: the same message pill the app shows, where the bar was.
@@ -50,11 +50,8 @@ fun CaptureScreen(
                     is CaptureState.Typing -> TypedField(state.note, onTyped)
                     else -> {
                         val (text, quiet) = (state as? CaptureState.Listening)?.let { (it.heard.ifBlank { it.prompt ?: Texts.LISTENING }) to it.heard.isBlank() } ?: ("" to false)
-                        Text(
-                            text,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (quiet) cs.onSurfaceVariant else cs.onPrimaryContainer,
-                            maxLines = 2,
+                        AppText(
+                            text, Type.Body, ink = if (quiet) Ink.Quiet else Ink.OnContainer, maxLines = 2,
                             modifier = Modifier.weight(1f).padding(horizontal = Space.S).semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }

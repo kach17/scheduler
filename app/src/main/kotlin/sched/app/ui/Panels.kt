@@ -35,9 +35,9 @@ fun PanelHost(vm: MainViewModel, panel: Panel, today: LocalDate, reserve: Dp, mo
     // Every sheet comes and goes the same way (Appear), and a sheet that changes content eases to its new height.
     AppearWith(panel.takeIf { it !is Panel.None && it !is Panel.EditMore }, modifier) { p ->
         when (p) {
-            is Panel.Edit -> AppSheet(bottom = Space.L, ime = true) { EventForm(vm, today, p.occ, null) }
-            is Panel.New -> AppSheet(bottom = Space.L, ime = true) { EventForm(vm, today, null, p.start) }
-            else -> AppSheet(bottom = if (p is Panel.Typing) Space.L else reserve + Space.S, ime = p is Panel.Typing) {
+            is Panel.Edit -> AppSheet(p.paneTitle, bottom = Space.L, ime = true) { EventForm(vm, today, p.occ, null) }
+            is Panel.New -> AppSheet(p.paneTitle, bottom = Space.L, ime = true) { EventForm(vm, today, null, p.start) }
+            else -> AppSheet(p.paneTitle, bottom = if (p is Panel.Typing) Space.L else reserve + Space.S, ime = p is Panel.Typing) {
                 Swap(p, kind = { it::class }) { q -> SheetStack { CaptureContent(vm, q) } }
             }
         }

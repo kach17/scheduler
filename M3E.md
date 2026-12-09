@@ -13,7 +13,7 @@ Pinned to Material 3 `1.5.0-alpha17`, checked 2026-12-09 against that release's 
 | Large flexible top bar, collapsing | `CollapsingScreen` (Settings) | in |
 | Small top bar with title and subtitle (Now) | `AppTopBar` | in: the date title is tapped and dragged inside the stock bar |
 | Text fields: rounded shape | `AppTextField` | in, with the theme's extra-large shape (`roundedShape` arrives after alpha17) |
-| Time picker | `AppTimeDialog` (`TimePickerDialog`) | in, standard dialog; the vibrant Expressive one arrives after alpha17 |
+| Time picker | `AppTimeDialog` (`TimePickerDialog`) | in, standard dialog with the dial/keyboard toggle; the vibrant Expressive one arrives after alpha17 |
 | Dimming eases with the theme spring | `Modifier.dimmed` | in |
 | Press morph on blocks and day cells; open block rounder | `AppSurface` (`settleShape`), `pressDisc` | in |
 | One decorative shape (cookie) on the first-run tile | `heroShape` | in |
@@ -22,3 +22,10 @@ Pinned to Material 3 `1.5.0-alpha17`, checked 2026-12-09 against that release's 
 ## Checks that stand in for a build
 
 `tools/apicheck.py <androidx checkout at the pinned version> app/src/main/kotlin core/src/main/kotlin` reads every stock Compose, Glance and Activity call against the real API listings. It needs a checkout of androidx at the release matching the pinned version (its `api/current.txt` files), so it is run by hand when a library is bumped. The suite (`LogicChecks`) also checks, without a build, that every `android:` resource reference is on a verified list and that every named app resource exists. CI is still the final check.
+
+
+## Behaviour contracts
+
+What each kind of component *does* (layers, sheets, text, gestures, fields, back) is in [CONTRACTS.md](CONTRACTS.md). The look is
+decided by this file's tables; the behaviour by that one. New checks: no `pointerInput` and no `MaterialTheme.typography` outside the kit,
+the `BottomLayer` table test, and a manifest check (adaptive themed icon, predictive back, shortcut target exists).

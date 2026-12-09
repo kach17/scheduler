@@ -72,7 +72,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Show the timeline from this day. Today is just one of the days. */
     fun showFrom(day: LocalDate) { _state.update { it.copy(anchor = day) }; refresh() }
     fun showToday() = showFrom(graph.clock.now().toLocalDate())
-    suspend fun monthLoad(month: YearMonth): Map<LocalDate, Int> = withContext(Dispatchers.IO) { assistant.monthLoad(month) }
+    /** The dots under the month. A month that cannot be read simply shows none. */
+    suspend fun monthLoad(month: YearMonth): Map<LocalDate, Int> = withContext(Dispatchers.IO) {
+        try { assistant.monthLoad(month) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyMap() }
+    }
 
     // ------------------------------------------------------------------ voice: hold, speak, let go
 
@@ -167,7 +170,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun undo() {
         val u = (_state.value.feedback?.action as? FeedbackAction.Undo)?.applied ?: return
         _state.update { it.copy(feedback = null) }
-        viewModelScope.launch(Dispatchers.IO) { assistant.undo(u); refresh() }
+        background({ assistant.undo(u) }) { refresh() }
     }
 
     // ------------------------------------------------------------------ edit and "still on your list"
@@ -181,7 +184,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The widget was tapped on an item: show today's window and open that item's form. */
     fun openFromWidget(id: Long, start: LocalDateTime) {
         showToday()
-        viewModelScope.launch { withContext(Dispatchers.IO) { assistant.occurrenceAt(id, start) }?.let(::openEdit) }
+        background({ assistant.occurrenceAt(id, start) }) { it?.let(::openEdit) }
     }
     fun draftFor(occ: Occurrence) = assistant.draftFor(occ)
     fun draftAt(start: LocalDateTime) = assistant.draftAt(start)
@@ -189,7 +192,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addNew(draft: EventDraft) = run { assistant.addManual(draft) }
     fun saveDetails(item: Item, repeat: RepeatChoice, remind: RemindChoice) = run { assistant.saveDetails(item, repeat, remind) }
 
-    fun openMissed() { viewModelScope.launch(Dispatchers.IO) { setPanel(assistant.missedPanel()) } }
+    fun openMissed() = background({ assistant.missedPanel() }, then = ::setPanel)
     fun openMissedOne(item: Item) = setPanel(Panel.MissedOne(item))
     fun resolveMissed(item: Item, action: MissedAction) = run { assistant.resolveMissed(item, action) }
 
@@ -202,32 +205,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setTheme(t: ThemeChoice) = change { setTheme(t) }
 
     /** Reads the chosen .ics file (Android's part) and asks [CalendarImport] what is new. Nothing is added until confirmed. */
-    fun previewImport(resolver: ContentResolver, uri: Uri) {
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val name = resolver.query(uri, null, null, null, null)?.use { c ->
-                        val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (i >= 0 && c.moveToFirst()) c.getString(i) else null
-                    } ?: "Calendar file"
-                    val text = resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("empty")
-                    calendarImport.preview(name, text)
-                }
-            }
-            result.onSuccess { _import.value = it }.onFailure { showNotice(Texts.FILE_UNREADABLE) }
-        }
-    }
+    fun previewImport(resolver: ContentResolver, uri: Uri) = background({
+        val name = resolver.query(uri, null, null, null, null)?.use { c ->
+            val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (i >= 0 && c.moveToFirst()) c.getString(i) else null
+        } ?: "Calendar file"
+        val text = resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("empty")
+        calendarImport.preview(name, text)
+    }, fail = Texts.FILE_UNREADABLE) { _import.value = it }
 
     fun cancelImport() { _import.value = null }
 
     fun confirmImport() {
         val p = _import.value ?: return
         _import.value = null
-        viewModelScope.launch {
-            val applied = withContext(Dispatchers.IO) { calendarImport.add(p) } ?: return@launch
-            showFeedback(Feedback.undoable(applied))
-            refresh()
-        }
+        background({ calendarImport.add(p) }) { applied -> if (applied != null) { showFeedback(Feedback.undoable(applied)); refresh() } }
     }
 
     // ------------------------------------------------------------------ plumbing
@@ -246,17 +238,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissFeedback() = _state.update { it.copy(feedback = null) }
 
-    /** Runs one assistant action off the main thread, shows the result, speaks it only if it came from voice. */
-    private fun run(viaVoice: Boolean = false, block: () -> Presentation?) {
+    /**
+     * The one way off the main thread. [block] runs on the IO thread and [then] gets its result on the main one. A failure never
+     * crashes: it becomes the [fail] message, so every action of the app fails the same way.
+     */
+    private fun <T> background(block: () -> T, fail: String = Texts.WENT_WRONG, then: (T) -> Unit = {}) {
         viewModelScope.launch {
-            val p = try { withContext(Dispatchers.IO) { block() } }
+            val result = try { withContext(Dispatchers.IO) { block() } }
                 catch (e: CancellationException) { throw e }
-                catch (e: Exception) { showNotice(Texts.WENT_WRONG); return@launch }
-            if (p == null) return@launch
-            apply(p, viaVoice)
-            refresh()
+                catch (e: Exception) { showNotice(fail); return@launch }
+            then(result)
         }
     }
+
+    /** Runs one assistant action, shows the result, speaks it only if it came from voice. */
+    private fun run(viaVoice: Boolean = false, block: () -> Presentation?) =
+        background(block) { p -> if (p != null) { apply(p, viaVoice); refresh() } }
 
     private fun apply(p: Presentation, viaVoice: Boolean) {
         form.settled()

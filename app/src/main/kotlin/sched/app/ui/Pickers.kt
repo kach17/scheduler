@@ -19,6 +19,7 @@ import java.time.ZoneOffset
 @Composable
 fun TimeStepsDialog(titles: List<String>, initial: (step: Int, picked: List<LocalTime>) -> LocalTime, onDone: (List<LocalTime>) -> Unit, onDismiss: () -> Unit) {
     val picked = remember { mutableStateListOf<LocalTime>() }
+    var mode by remember { mutableStateOf(TimePickerDisplayMode.Picker) }
     val step = picked.size.coerceAtMost(titles.lastIndex)     // after the last pick the dialog is about to go; never index past the end
     key(step) {
         val from = initial(step, picked.toList())
@@ -26,15 +27,19 @@ fun TimeStepsDialog(titles: List<String>, initial: (step: Int, picked: List<Loca
         val last = step == titles.lastIndex
         AppTimeDialog(
             title = titles[step],
+            mode = mode, onMode = { mode = it },
             onDismiss = onDismiss,
-            content = { TimePicker(state = state) },
+            content = { m -> if (m == TimePickerDisplayMode.Picker) TimePicker(state = state) else TimeInput(state = state) },
             confirm = {
-                AppTextButton(onClick = {
+                DialogButton(if (last) Texts.DONE else Texts.NEXT) {
                     picked.add(LocalTime.of(state.hour, state.minute))
                     if (last) onDone(picked.toList())
-                }) { Text(if (last) Texts.DONE else Texts.NEXT) }
+                }
             },
-            cancel = { AppTextButton(onClick = onDismiss) { Text(Texts.CANCEL) } },
+            // After the first step the left button goes back a step; Cancel is still the dialog's own Back and a tap outside.
+            cancel = {
+                if (step > 0) DialogButton(Texts.BACK) { picked.removeAt(picked.lastIndex) } else DialogButton(Texts.CANCEL, onDismiss)
+            },
         )
     }
 }
@@ -46,10 +51,8 @@ fun DatePickDialog(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: (
     AppDatePickerDialog(
         onDismiss = onDismiss,
         confirm = {
-            AppTextButton(onClick = {
-                state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
-            }) { Text(Texts.DONE) }
+            DialogButton(Texts.DONE) { state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } }
         },
-        cancel = { AppTextButton(onClick = onDismiss) { Text(Texts.CANCEL) } },
+        cancel = { DialogButton(Texts.CANCEL, onDismiss) },
     ) { DatePicker(state = state) }
 }

@@ -29,6 +29,25 @@ sealed interface Panel {
     data class MissedOne(val item: Item) : Panel
 }
 
+/**
+ * What a screen reader announces when the sheet opens: the sentence the sheet is about, so a blind person lands on what the
+ * sheet says and not on the schedule behind it.
+ */
+val Panel.paneTitle: String get() = when (this) {
+    Panel.None -> ""
+    Panel.Typing -> Texts.TYPE_IT
+    is Panel.Ask -> pending.question
+    is Panel.Propose -> proposal.summary
+    is Panel.Choose -> Texts.WHICH_ONE
+    is Panel.Info -> title
+    is Panel.NoSlot -> Texts.NO_SLOT_TITLE
+    is Panel.Edit -> Texts.EDIT_EVENT
+    is Panel.New -> Texts.NEW_EVENT
+    is Panel.EditMore -> Texts.MORE_OPTIONS
+    is Panel.Missed -> Texts.MISSED_TITLE
+    is Panel.MissedOne -> item.title
+}
+
 /** A proposal that removes something: its confirm button is the red one, and says what it does. */
 val Proposal.destroys: Boolean get() = changes.any { it.after == null }
 

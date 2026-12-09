@@ -131,13 +131,27 @@ fun ListRow(
     )
 }
 
-/** A row with a switch: the one place that decides how switches look and behave. */
+/**
+ * A row with a switch: the one place that decides how switches look and behave. The whole row is the one control (Material's
+ * checkable list item), and the switch drawn in it only shows the state, so a screen reader meets one switch, not a row and a switch.
+ */
 @Composable
-fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, slot: Slot, supporting: String? = null) =
-    ListRow(title, slot, supporting = supporting, onClick = { onChange(!checked) }) {
-        Switch(checked = checked, onCheckedChange = onChange,
-            thumbContent = if (checked) ({ CheckGlyph(MaterialTheme.colorScheme.primary) }) else null)
-    }
+fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, slot: Slot, supporting: String? = null) {
+    val cs = MaterialTheme.colorScheme
+    val shapes = ListItemDefaults.segmentedShapes(index = slot.index, count = slot.count)
+    val container = Role.Group.container()
+    SegmentedListItem(
+        checked = checked, onCheckedChange = onChange, shapes = shapes, modifier = Modifier.fillMaxWidth(),
+        trailingContent = { Switch(checked = checked, onCheckedChange = null, thumbContent = if (checked) ({ CheckGlyph(MaterialTheme.colorScheme.primary) }) else null) },
+        supportingContent = supporting?.let { { Text(it) } },
+        // A switched-on row keeps the group's look: the switch is what says "on", not the row's colour.
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = container, selectedContainerColor = container, selectedContentColor = cs.onSurface,
+            selectedTrailingContentColor = cs.onSurfaceVariant, selectedSupportingContentColor = cs.onSurfaceVariant,
+        ),
+        content = { Text(title) },
+    )
+}
 
 /** What a row that opens something shows at its end: an optional value, then the chevron. */
 @Composable

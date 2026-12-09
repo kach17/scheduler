@@ -36,7 +36,6 @@ object Texts {
     const val CLOSE = "Close"
     const val SEND = "Send"
     const val MARK_DONE = "Mark done"
-    const val OK = "OK"
     const val LOOK_FURTHER = "Look further"
     const val NO_SLOT_TITLE = "No free time found"
     const val DONE = "Done"
@@ -71,7 +70,8 @@ object Texts {
     const val DATE_ROW = "Date"
     const val TIME_ROW = "Time"
     const val ADD = "Add"
-    const val NEW_EVENT = "New"
+    const val NEW_EVENT = "New event"
+    const val EDIT_EVENT = "Edit event"
     const val START_TIME = "Starts"
     const val END_TIME = "Ends"
     const val NOW = "Now"
@@ -149,6 +149,19 @@ object Texts {
     fun snooze(minutes: Int) = "Snooze $minutes min"
     fun dueAt(deadline: LocalDateTime?) = deadline?.let { "Due ${Fmt.time(it)}" } ?: "Due soon"
     fun startsIn(minutes: Long, at: LocalDateTime) = "In ${maxOf(minutes, 1)} min, at ${Fmt.time(at)}"
+
+    // ---- dates, said once: the screens never format a date themselves
+    private val dayTitleFmt = java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM")
+    private val monthTitleFmt = java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy")
+    /** "Wednesday 9 December": the title over the timeline. */
+    fun dayTitle(date: java.time.LocalDate): String = dayTitleFmt.withLocale(java.util.Locale.getDefault()).format(date)
+    /** "December 2026": the month's title. */
+    fun monthTitle(month: java.time.YearMonth): String =
+        monthTitleFmt.withLocale(java.util.Locale.getDefault()).format(month).replaceFirstChar { it.uppercase() }
+    /** "M": the column head of a weekday in the month. */
+    fun weekdayInitial(day: java.time.DayOfWeek): String = day.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault())
+    /** "Thursday". */
+    fun weekdayName(day: java.time.DayOfWeek): String = day.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
 
     // ---- timeline
     fun dayBegins(day: String) = "$day begins"

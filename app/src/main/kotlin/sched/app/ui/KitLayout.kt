@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
@@ -30,10 +29,23 @@ import sched.app.presentation.Texts
  * ([reportHeight]) so other things can stay clear of it, instead of everyone knowing everyone's height.
  */
 
+/** The back button every bar has when there is somewhere to go back to, on the screen margin. */
+@Composable
+private fun BarBack(go: (() -> Unit)?) {
+    if (go != null) Box(Modifier.padding(start = BAR_EDGE)) { AppTonalIconButton(onClick = go, label = Texts.BACK, modifier = Modifier.size(Measure.Touch)) { BackGlyph() } }
+}
+
+/** One thing in the stack above the toolbar (the message, the chip): it carries the one gap under it, so it takes that room only while it shows. */
+@Composable
+fun StackItem(content: @Composable BoxScope.() -> Unit) = Box(Modifier.padding(bottom = Space.S), content = content)
+
 /** The ground every screen stands on: the surface colour, clear of the system bars. */
 @Composable
 fun AppScreen(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).systemBarsPadding(), content = content)
+
+/** A top bar keeps 4 dp at its ends; this brings its buttons in to the 16 dp screen margin. */
+private val BAR_EDGE = Space.M
 
 /**
  * The top of a screen that does not scroll: Material 3 Expressive's small top bar with a title and a line under it.
@@ -48,10 +60,12 @@ fun AppTopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val back = LocalScreenBack.current
-    val lead: @Composable () -> Unit = { back?.let { go -> AppTonalIconButton(onClick = go, label = Texts.BACK, modifier = Modifier.size(Measure.Touch)) { BackGlyph() } } }
+    val lead: @Composable () -> Unit = { BarBack(back) }
+    // The bar keeps 4 dp at its ends; the buttons are pushed in to the screen margin so every screen has one left and right edge.
+    val end: @Composable RowScope.() -> Unit = { Row(Modifier.padding(end = BAR_EDGE)) { actions() } }
     val colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surface)
-    if (subtitle != null) TopAppBar(title = title, subtitle = subtitle, modifier = modifier, navigationIcon = lead, actions = actions, windowInsets = WindowInsets(0.dp), colors = colors)
-    else TopAppBar(title = title, modifier = modifier, navigationIcon = lead, actions = actions, windowInsets = WindowInsets(0.dp), colors = colors)
+    if (subtitle != null) TopAppBar(title = title, subtitle = subtitle, modifier = modifier, navigationIcon = lead, actions = end, windowInsets = WindowInsets(0.dp), colors = colors)
+    else TopAppBar(title = title, modifier = modifier, navigationIcon = lead, actions = end, windowInsets = WindowInsets(0.dp), colors = colors)
 }
 
 /**
@@ -66,7 +80,7 @@ fun CollapsingScreen(title: String, content: @Composable (scrolls: Modifier) -> 
     Column(Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection)) {
         LargeFlexibleTopAppBar(
             title = { Text(title, modifier = Modifier.asHeading()) },
-            navigationIcon = { back?.let { go -> AppTonalIconButton(onClick = go, label = Texts.BACK, modifier = Modifier.size(Measure.Touch)) { BackGlyph() } } },
+            navigationIcon = { BarBack(back) },
             windowInsets = WindowInsets(0.dp),
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surface),
             scrollBehavior = behavior,

@@ -8,6 +8,8 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -24,6 +26,15 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -151,3 +162,44 @@ fun Modifier.veilFade(progress: () -> Float, inverse: Boolean): Modifier = this
         val brush = Brush.verticalGradient(0.18f to Color.Transparent, 0.62f to Color.Black.copy(alpha = progress()))
         drawRect(brush, blendMode = if (inverse) BlendMode.DstOut else BlendMode.DstIn)
     }
+
+
+/**
+ * A sheet pulled down by a finger: it follows the finger exactly, and on letting go either closes (pulled far enough) or springs
+ * back. One rule for every sheet that can be dragged.
+ */
+class SheetDrag internal constructor(
+    private val scope: CoroutineScope, private val spec: FiniteAnimationSpec<Float>, private val closeAt: Float, private val onClose: () -> Unit,
+) {
+    private val spring = Animatable(0f)
+    private var finger by mutableFloatStateOf(0f)
+    private var held by mutableStateOf(false)
+
+    /** How far down the sheet is drawn right now. Read while drawing. */
+    val offset: Float get() = if (held) finger else spring.value
+
+    fun start() { finger = spring.value; held = true }
+    fun by(dy: Float) { finger = (finger + dy).coerceAtLeast(0f) }
+    fun release() {
+        val shouldClose = finger > closeAt
+        val from = finger
+        scope.launch {
+            spring.snapTo(from)
+            held = false
+            if (shouldClose) onClose()
+            spring.animateTo(0f, spec)
+        }
+    }
+}
+
+@Composable
+fun rememberSheetDrag(onClose: () -> Unit): SheetDrag {
+    val scope = rememberCoroutineScope()
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val close by rememberUpdatedState(onClose)
+    val closeAt = with(LocalDensity.current) { SHEET_CLOSE_DRAG.toPx() }
+    return remember(scope, closeAt) { SheetDrag(scope, spec, closeAt) { close() } }
+}
+
+/** How far a sheet is pulled down before letting go closes it. */
+private val SHEET_CLOSE_DRAG = 64.dp

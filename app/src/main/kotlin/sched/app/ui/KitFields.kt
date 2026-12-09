@@ -17,6 +17,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 
 /** The three looks a text field can have here. */
 enum class Field {
@@ -51,7 +52,8 @@ fun AppTextField(
     val focus = remember { FocusRequester() }
     if (autoFocus) LaunchedEffect(Unit) { focus.requestFocus() }
     val m = modifier.focusRequester(focus)
-    val options = KeyboardOptions(imeAction = ime)
+    // Text that is a sentence or a title starts with a capital, like every text box on the phone.
+    val options = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ime)
     val actions = KeyboardActions(onDone = { onImeAction() }, onSend = { onImeAction() })
     val cs = MaterialTheme.colorScheme
     val labelText: (@Composable () -> Unit)? = label?.let { { Text(it) } }

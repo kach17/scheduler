@@ -32,7 +32,8 @@ class Reminders(
     private val zone get() = ZoneId.systemDefault()
 
     init {
-        val ch = NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH)
+        val ch = NotificationChannel(CHANNEL, context.getString(R.string.channel_reminders), NotificationManager.IMPORTANCE_HIGH)
+            .apply { description = context.getString(R.string.channel_reminders_description) }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
     }
 
@@ -94,7 +95,10 @@ class Reminders(
             !start.isAfter(now.plusMinutes(1)) -> Texts.NOW
             else -> Texts.startsIn(Duration.between(now, start).toMinutes(), start)
         }
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), FLAGS)
+        // Tapping it opens that item, the way the widget does, and not just the app. One request code per item so each keeps its own.
+        val tap = Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_ITEM, item.id).putExtra(MainActivity.EXTRA_START, start.atZone(zone).toEpochSecond())
+        val open = PendingIntent.getActivity(context, 4000 + item.id.toInt(), tap, FLAGS)
         val b = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(item.title.ifBlank { Texts.REMINDER })

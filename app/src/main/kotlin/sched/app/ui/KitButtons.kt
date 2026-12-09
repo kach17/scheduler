@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.contentDescription
@@ -75,6 +73,10 @@ private fun IconContent(enabled: Boolean, content: @Composable () -> Unit) = Box
 fun AppTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
     TextButton(onClick = onClick, modifier = modifier, enabled = enabled, shapes = ButtonDefaults.shapes(), content = content)
 
+/** A button at the foot of a dialog: every dialog's Cancel, Done and Next are this one. */
+@Composable
+fun DialogButton(label: String, onClick: () -> Unit) = AppTextButton(onClick = onClick) { Text(label) }
+
 /** A row of action buttons sized by weight, with a gap above it. */
 data class Act(val label: String, val onClick: () -> Unit, val weight: Float = 1f, val tone: Tone = Tone.Quiet, val enabled: Boolean = true)
 
@@ -97,10 +99,9 @@ fun ActionRow(vararg acts: Act, modifier: Modifier = Modifier) {
         // The main action always sits on the right, where Android people look for it.
         // A button group: the one being pressed grows a little and its neighbours give way, as a spring.
         acts.sortedBy { it.tone.commits }.forEach { a ->
-            val source = remember { MutableInteractionSource() }
-            val pressed by source.collectIsPressedAsState()
-            val grow by settleSpatial(if (pressed) PRESSED_GROWTH else 1f)
-            ActionButton(a.label, a.tone, a.onClick, Modifier.weight((a.weight * grow).coerceAtLeast(MIN_WEIGHT)), enabled = a.enabled, source = source)
+            val press = rememberPress()
+            val grow by settleSpatial(if (press.pressed) PRESSED_GROWTH else 1f)
+            ActionButton(a.label, a.tone, a.onClick, Modifier.weight((a.weight * grow).coerceAtLeast(MIN_WEIGHT)), enabled = a.enabled, source = press.source)
         }
     }
 }

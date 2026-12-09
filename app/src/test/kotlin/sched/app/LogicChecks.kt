@@ -564,6 +564,11 @@ END:VCALENDAR"""
             Regex("""TopAppBar\(|FlexibleTopAppBar\(|TimePickerDialog\("""),  // bars and pickers come from the kit, in their Expressive form
             Regex("""\bFontWeight\b"""),       // weight comes from the Expressive emphasized styles, never by hand
             Regex("""Texts\.CLOSE"""),           // sheets close by swipe, scrim and Back, not by a button of their own
+            Regex("""\bpointerInput\b"""),     // gestures (hold, swipe, tap-at) are kit modifiers, so every one behaves the same everywhere
+            Regex("""MutableInteractionSource|collectIsPressedAsState"""),  // a pressed look reads rememberPress()
+            Regex("""\bText\(.*(color|style)\s*="""), Regex("""\bLoadingIndicator\("""),  // words are AppText (a Type and an Ink); the busy mark is Busy
+            Regex("""DateTimeFormatter|getDisplayName"""),  // dates are said by Texts, once
+            Regex("""MaterialTheme\.typography"""), // a screen says which Type it is; only the kit turns that into a style
             Regex("""\.offset\(|\boffset\("""),  // things are placed with placedAt: sides by padding, so nothing can run past the screen's edge
         )
         // A number with a unit is only allowed where it is given a name: `val GUTTER = 64.dp`. Zero is not a size.
@@ -579,6 +584,30 @@ END:VCALENDAR"""
             val loose = name(f) !in setOf("KitTokens.kt", "Glyphs.kt") && unit.containsMatchIn(l.replace(Regex("""\b0\.dp"""), "")) && !named.matches(l)
             if (!skip && (styled || loose)) "${name(f)}:${i + 1}: ${l.trim().take(90)}" else null } }
         check2(broken.isEmpty(), "use a token or a role from the kit, or give the number a name:\n        " + broken.joinToString("\n        "))
+    }
+
+    check("bottom layer: one rule for what shares the bottom of the screen") {
+        val ask = Panel.Ask(Outcome.NeedInfo(Command.AddReminder("A", When(), null), Slot.WHEN, "When?"))
+        data class Case(val name: String, val panel: Panel, val listening: Boolean, val message: Boolean, val away: Boolean, val want: BottomLayer)
+        val cases = listOf(
+            Case("idle", Panel.None, false, false, false, BottomLayer(LayerKind.None, toolbar = true, chip = false, message = false)),
+            Case("idle, scrolled away", Panel.None, false, false, true, BottomLayer(LayerKind.None, toolbar = true, chip = true, message = false)),
+            Case("message replaces chip", Panel.None, false, true, true, BottomLayer(LayerKind.None, toolbar = true, chip = false, message = true)),
+            Case("typing is modal, no toolbar, no chip", Panel.Typing, false, false, true, BottomLayer(LayerKind.Modal, toolbar = false, chip = false, message = false)),
+            Case("a form is modal", Panel.New(NOW), false, false, false, BottomLayer(LayerKind.Modal, toolbar = false, chip = false, message = false)),
+            Case("a question is a prompt: toolbar stays, chip steps aside", ask, false, false, true, BottomLayer(LayerKind.Prompt, toolbar = true, chip = false, message = false)),
+            Case("the more-options sheet draws its own scrim", Panel.EditMore(occ("A", 10, 0, 11, 0)), false, false, false, BottomLayer(LayerKind.None, toolbar = true, chip = false, message = false)),
+            Case("holding the mic closes every layer", Panel.Typing, true, false, true, BottomLayer(LayerKind.None, toolbar = false, chip = false, message = false)),
+        )
+        cases.forEach { c -> eq(BottomLayer.decide(c.panel, c.listening, c.message, c.away), c.want, c.name) }
+    }
+
+    check("threads: only the view model's one runner leaves the main thread") {
+        val ui = sources("app/src/main/kotlin/sched/app/ui").filter { java.io.File(it.first).name != "MainViewModel.kt" }
+        if (ui.isEmpty()) { println("      (skipped: run from the project root)"); return@check }
+        val vm = sources("app/src/main/kotlin/sched/app/ui").first { java.io.File(it.first).name == "MainViewModel.kt" }.second
+        check2(ui.none { "Dispatchers" in it.second }, "screens do not pick threads")
+        check2(Regex("""viewModelScope\.launch\(Dispatchers""").findAll(vm).count() <= 1, "the view model runs work through background(), not its own launch on IO")
     }
 
     check("proposal: only one that removes something is the red one") {
@@ -666,17 +695,34 @@ END:VCALENDAR"""
     check("resources: every app resource that is named exists") {
         if (!main.exists()) { println("      (skipped: run from the project root)"); return@check }
         val res = main.resolve("res")
-        val drawables = res.resolve("drawable").listFiles().orEmpty().map { it.nameWithoutExtension }.toSet()
-        val xmls = res.resolve("xml").listFiles().orEmpty().map { it.nameWithoutExtension }.toSet()
+        // A resource of a kind is any file in any of that kind's folders (drawable, drawable-night, mipmap-anydpi, ...).
+        fun files(kind: String) = res.listFiles().orEmpty().filter { it.isDirectory && (it.name == kind || it.name.startsWith("$kind-")) }
+            .flatMap { it.listFiles().orEmpty().toList() }.map { it.nameWithoutExtension }.toSet()
         val values = res.resolve("values").listFiles().orEmpty().joinToString("\n") { it.readText() }
         fun declared(kind: String) = Regex("""<$kind name="([A-Za-z0-9_.]+)"""").findAll(values).map { it.groupValues[1] }.toSet()
         val strings = declared("string"); val styles = declared("style")
-        val have = mapOf("drawable" to drawables, "xml" to xmls, "string" to strings, "style" to styles)
+        // The widget's loading layout comes from the Glance library; every other layout is ours.
+        val have = mapOf("drawable" to files("drawable"), "xml" to files("xml"), "mipmap" to files("mipmap"), "layout" to files("layout") + "glance_default_loading_layout",
+            "string" to strings, "style" to styles)
         val used = mutableListOf<Triple<String, String, String>>()   // kind, name, where
-        resFiles.forEach { f -> Regex("""@(drawable|xml|string|style)/([A-Za-z0-9_.]+)""").findAll(f.readText()).forEach { used += Triple(it.groupValues[1], it.groupValues[2], f.name) } }
-        sources("app/src/main/kotlin").forEach { (f, src) -> Regex("""\bR\.(drawable|xml|string)\.([A-Za-z0-9_]+)""").findAll(src).forEach { used += Triple(it.groupValues[1], it.groupValues[2], java.io.File(f).name) } }
+        resFiles.forEach { f -> Regex("""@(drawable|xml|mipmap|layout|string|style)/([A-Za-z0-9_.]+)""").findAll(f.readText()).forEach { used += Triple(it.groupValues[1], it.groupValues[2], f.name) } }
+        sources("app/src/main/kotlin").forEach { (f, src) -> Regex("""\bR\.(drawable|xml|mipmap|layout|string)\.([A-Za-z0-9_]+)""").findAll(src).forEach { used += Triple(it.groupValues[1], it.groupValues[2], java.io.File(f).name) } }
         val missing = used.filter { (k, n, _) -> n.replace('.', '_') !in (have[k] ?: emptySet()).map { it.replace('.', '_') } }.map { "${it.third}: ${it.first}/${it.second}" }.distinct()
         check2(missing.isEmpty(), "named but not defined: " + missing.joinToString())
+    }
+
+    check("manifest: adaptive themed icon, predictive back, and a shortcut that points at a real activity") {
+        if (!main.exists()) { println("      (skipped: run from the project root)"); return@check }
+        val manifest = main.resolve("AndroidManifest.xml").readText()
+        check2("android:enableOnBackInvokedCallback=\"true\"" in manifest, "predictive back is on")
+        check2("@mipmap/ic_launcher" in manifest, "the launcher icon is the adaptive one")
+        val icon = main.resolve("res/mipmap-anydpi/ic_launcher.xml").readText()
+        check2("<adaptive-icon" in icon && "<monochrome" in icon, "adaptive, with a monochrome layer for themed icons")
+        val shortcuts = main.resolve("res/xml/shortcuts.xml").readText()
+        Regex("""targetClass="([\w.]+)"""").findAll(shortcuts).forEach { m ->
+            val cls = m.groupValues[1].substringAfterLast('.')
+            check2(main.resolve("kotlin/sched/app").walkTopDown().any { it.name == "$cls.kt" }, "shortcut target $cls exists")
+        }
     }
 
     if (failures > 0) { println("\n$failures check(s) failed"); exitProcess(1) } else println("\nall app-logic checks passed")

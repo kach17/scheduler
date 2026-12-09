@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon: jot a thought without opening the app. The same capture bar the widget's mic opens. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="jot"
+        android:enabled="true"
+        android:icon="@drawable/ic_mic"
+        android:shortcutShortLabel="@string/shortcut_jot_short"
+        android:shortcutLongLabel="@string/shortcut_jot_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="sched.app"
+            android:targetClass="sched.app.CaptureActivity" />
+    </shortcut>
+</shortcuts>

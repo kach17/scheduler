@@ -12,16 +12,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -119,38 +119,51 @@ fun AppSurface(
     val ink = settle(look.content)
     if (onClick != null) {
         // Expressive: a pressed thing squares up, and a role change (a block opening) rounds it, both as a spring.
-        val source = remember { MutableInteractionSource() }
-        val pressed by source.collectIsPressedAsState()
+        val press = rememberPress()
         val resting = shape as? CornerBasedShape
-        val morphed = if (resting != null) settleShape(if (pressed) MaterialTheme.shapes.small else resting) else shape
-        Surface(onClick = onClick, modifier = modifier, shape = morphed, color = container, contentColor = ink, shadowElevation = look.height, interactionSource = source, content = content)
+        val morphed = if (resting != null) settleShape(if (press.pressed) MaterialTheme.shapes.small else resting) else shape
+        Surface(onClick = onClick, modifier = modifier, shape = morphed, color = container, contentColor = ink, shadowElevation = look.height, interactionSource = press.source, content = content)
     } else {
         val resting = shape as? CornerBasedShape
         Surface(modifier = modifier, shape = if (resting != null) settleShape(resting) else shape, color = container, contentColor = ink, shadowElevation = look.height, content = content)
     }
 }
 
-/** The bar of a non-modal sheet: drag it down to close, or use its action. Same handle the modal sheets have. */
+/** The bar at the top of a sheet: drag it down to close (the sheet follows the finger), or use its action. Same handle the modal sheets have. */
 @Composable
-fun SheetHandle(onDismiss: () -> Unit) {
+private fun SheetHandle(drag: SheetDrag, onDismiss: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().pointerInput(Unit) {
-            var dragged = 0f
-            detectVerticalDragGestures(onDragStart = { dragged = 0f }, onDragEnd = { if (dragged > DRAG_CLOSE_PX) onDismiss() }, onVerticalDrag = { _, dy -> dragged += dy })
+        Modifier.fillMaxWidth().pointerInput(drag) {
+            detectVerticalDragGestures(
+                onDragStart = { drag.start() }, onDragEnd = { drag.release() }, onDragCancel = { drag.release() },
+                onVerticalDrag = { change, dy -> change.consume(); drag.by(dy) },
+            )
         },
         contentAlignment = Alignment.Center,
     ) { BottomSheetDefaults.DragHandle(Modifier.semantics { contentDescription = Texts.CLOSE; onClick(Texts.CLOSE) { onDismiss(); true } }) }
 }
 
-private const val DRAG_CLOSE_PX = 48f
-
-/** A sheet that sits over the screen without dimming it. Its height eases when its content changes. */
+/**
+ * A sheet that sits over the screen. What a sheet does is decided here for all of them: a screen reader is told its [title] when it
+ * opens and reads it as one group, the handle follows a finger and closes it, a tap on a blank part lets go of the keyboard, and
+ * its height eases when its content changes. Whether the screen behind it is reachable is the caller's layer rule, not the sheet's.
+ */
 @Composable
-fun AppSheet(modifier: Modifier = Modifier, bottom: Dp = Space.Xl, ime: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    AppSurface(Role.Sheet, modifier.fillMaxWidth().then(if (ime) Modifier.imePadding() else Modifier)) {
-        Column(Modifier.settleSize()) {
-            SheetHandle(LocalBack.current)
-            SheetBody(bottom = bottom, content = content)
+fun AppSheet(title: String, modifier: Modifier = Modifier, bottom: Dp = Space.Xl, ime: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val back = LocalBack.current
+    val drag = rememberSheetDrag(back)
+    AppSurface(
+        Role.Sheet,
+        modifier.fillMaxWidth().then(if (ime) Modifier.imePadding() else Modifier)
+            .graphicsLayer { translationY = drag.offset }
+            .semantics { paneTitle = title; isTraversalGroup = true },
+    ) {
+        Box {
+            Box(Modifier.matchParentSize().dropsFocusOnTap())
+            Column(Modifier.settleSize()) {
+                SheetHandle(drag, back)
+                SheetBody(bottom = bottom, content = content)
+            }
         }
     }
 }
@@ -179,7 +192,7 @@ fun AppDialog(title: String, onDismiss: () -> Unit, confirm: @Composable () -> U
 /** A short list of choices in a dialog: tapping one picks it and closes. The current one is marked. */
 @Composable
 fun <T : Labeled> AppChoiceDialog(title: String, options: List<T>, selected: T, onSelect: (T) -> Unit, onDismiss: () -> Unit) =
-    AppDialog(title, onDismiss, confirm = {}, cancel = { AppTextButton(onClick = onDismiss) { Text(Texts.CANCEL) } }) {
+    AppDialog(title, onDismiss, confirm = {}, cancel = { DialogButton(Texts.CANCEL, onDismiss) }) {
         Column(Modifier.selectableGroup()) {
             options.forEach { option ->
                 Row(
@@ -204,13 +217,26 @@ fun AppDatePickerDialog(onDismiss: () -> Unit, confirm: @Composable () -> Unit, 
 @Composable
 fun heroShape(): Shape = MaterialShapes.Cookie9Sided.toShape()
 
-/** The time picker dialog: the title, the dial, the two buttons every dialog has. */
+/**
+ * The time picker dialog: the title, the dial or the keyboard (the toggle every Android time picker has, so a time can be typed
+ * and a screen reader can use it), and the two buttons every dialog has. Which of the two shows is the caller's [mode], so it
+ * survives from one step to the next.
+ */
 @Composable
-fun AppTimeDialog(title: String, onDismiss: () -> Unit, confirm: @Composable () -> Unit, cancel: @Composable () -> Unit, content: @Composable () -> Unit) {
+fun AppTimeDialog(
+    title: String, mode: TimePickerDisplayMode, onMode: (TimePickerDisplayMode) -> Unit, onDismiss: () -> Unit,
+    confirm: @Composable () -> Unit, cancel: @Composable () -> Unit, content: @Composable (TimePickerDisplayMode) -> Unit,
+) {
     TimePickerDialog(
         onDismissRequest = onDismiss, confirmButton = confirm, dismissButton = cancel,
-        title = { Text(title, style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.asHeading()) },
-    ) { content() }
+        modeToggleButton = {
+            TimePickerDialogDefaults.DisplayModeToggle(
+                onDisplayModeChange = { onMode(if (mode == TimePickerDisplayMode.Picker) TimePickerDisplayMode.Input else TimePickerDisplayMode.Picker) },
+                displayMode = mode,
+            )
+        },
+        title = { Text(title, style = Type.Title.style(), modifier = Modifier.asHeading()) },
+    ) { content(mode) }
 }
 
 // ---------------------------------------------------------------------- sheets and messages
@@ -253,9 +279,11 @@ fun ModalSheet(content: @Composable ColumnScope.() -> Unit) {
 // ---------------------------------------------------------------------- pills
 
 /** "Needs attention": a warm pill, so a problem reads at a glance without turning red. */
-@Composable fun AttentionPill(t: String) =
-    AppSurface(Role.Attention) {
-        Text(t, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = Space.L, vertical = Space.S), maxLines = 1)
+@Composable fun AttentionPill(t: String, onClick: (() -> Unit)? = null) =
+    AppSurface(Role.Attention, Modifier.heightIn(min = if (onClick != null) Measure.Touch else 0.dp), onClick = onClick) {
+        Box(Modifier.padding(horizontal = Space.L, vertical = Space.S), contentAlignment = Alignment.Center) {
+            Text(t, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
     }
 
 /** A problem shown inside a sheet. */

@@ -3,9 +3,13 @@ package sched.app.ui
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.State
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -16,6 +20,16 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -32,22 +46,92 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun Modifier.tappable(
-    onClick: () -> Unit, shape: Shape = MaterialTheme.shapes.medium, label: String? = null, minTouch: Boolean = true,
+    onClick: () -> Unit, shape: Shape = MaterialTheme.shapes.medium, label: String? = null,
     source: MutableInteractionSource? = null,
 ): Modifier =
-    (if (minTouch) defaultMinSize(minHeight = Measure.Touch) else this)
+    defaultMinSize(minHeight = Measure.Touch)
         .clip(shape)
         .clickable(interactionSource = source, indication = LocalIndication.current, role = SemanticsRole.Button, onClickLabel = label, onClick = onClick)
 
-/** The empty area behind a panel: a tap closes the panel. No ripple, no role: it is not a control. */
+/**
+ * The empty area behind a layer: a tap closes the layer. It is not a control, so it has no ripple and no semantics at all:
+ * a screen reader never meets it, and Back is how it closes there.
+ */
 @Composable
-fun Modifier.scrim(onDismiss: () -> Unit): Modifier =
-    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+fun Modifier.scrim(onDismiss: () -> Unit): Modifier {
+    val close by rememberUpdatedState(onDismiss)
+    return pointerInput(Unit) { detectTapGestures { close() } }
+}
 
-/** Taps on a panel are the panel's own: they do not fall through to the scrim behind it. */
+/** Taps on a layer are the layer's own: they do not fall through to the scrim behind it. */
+fun Modifier.absorbTaps(): Modifier = pointerInput(Unit) { detectTapGestures { } }
+
+/** A tap on a blank part of a sheet lets go of the text field and its keyboard, the way every form does. */
 @Composable
-fun Modifier.absorbTaps(): Modifier =
-    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+fun Modifier.dropsFocusOnTap(): Modifier {
+    val focus = LocalFocusManager.current
+    return pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
+}
+
+/**
+ * A tap on open space that reports where it landed. A screen reader cannot aim, so the same space also offers [label] as an
+ * action in its actions menu, which calls [onAction].
+ */
+@Composable
+fun Modifier.tappedAt(label: String, onAction: () -> Unit, onTap: (Offset) -> Unit): Modifier {
+    val tap by rememberUpdatedState(onTap)
+    val act by rememberUpdatedState(onAction)
+    return pointerInput(Unit) { detectTapGestures { at -> tap(at) } }
+        .semantics { customActions = listOf(CustomAccessibilityAction(label) { act(); true }) }
+}
+
+/** One sideways drag past a short distance is one step: left = +1 (later), right = -1 (earlier). */
+@Composable
+fun Modifier.swipedSideways(onStep: (Int) -> Unit): Modifier {
+    val step by rememberUpdatedState(onStep)
+    return pointerInput(Unit) {
+        var travelled = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { travelled = 0f },
+            onDragEnd = { if (travelled < -SWIPE_PX) step(1) else if (travelled > SWIPE_PX) step(-1) },
+            onHorizontalDrag = { _, dx -> travelled += dx },
+        )
+    }
+}
+
+private const val SWIPE_PX = 80f
+private val CANCEL_SLIDE = 96.dp
+
+/**
+ * Press = start, lift = send, slide away = cancel (the WhatsApp way). Seen in the Initial pass so a button's own click handling
+ * does not swallow it. A hold that is taken away from us (a call, the system gesture, the pointer lost) is a cancel, never a send:
+ * only a real lift sends.
+ */
+@Composable
+fun Modifier.holdToTalk(onDown: () -> Unit, onUp: () -> Unit, onCancel: () -> Unit): Modifier {
+    val down by rememberUpdatedState(onDown)
+    val up by rememberUpdatedState(onUp)
+    val cancel by rememberUpdatedState(onCancel)
+    return pointerInput(Unit) {
+        val slack = CANCEL_SLIDE.toPx()
+        awaitEachGesture {
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            down()
+            var cancelled = false
+            var sent = false
+            try {
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == first.id } ?: break
+                    if (!cancelled && (change.position - first.position).getDistance() > slack) { cancelled = true; cancel() }
+                    if (!change.pressed) { if (!cancelled) { sent = true; up() }; break }
+                }
+            } finally {
+                // The system took the gesture away, or the pointer was lost: that is a cancel, so listening never gets stuck on.
+                if (!cancelled && !sent) cancel()
+            }
+        }
+    }
+}
 
 /** Read as a title by screen readers, so people can jump from one to the next. */
 fun Modifier.asHeading(): Modifier = semantics { heading() }
@@ -70,6 +154,18 @@ enum class Dim(val level: Float) { None(1f), Past(0.55f), Off(0.38f) }
 fun Modifier.dimmed(dim: Dim): Modifier {
     val level = settleFloat(dim.level)
     return graphicsLayer { alpha = level.value }
+}
+
+/** Whether a thing is being pressed, and the source to hand to its click handling so it can tell. Every pressed look reads this. */
+class Press internal constructor(val source: MutableInteractionSource, private val state: State<Boolean>) {
+    val pressed: Boolean get() = state.value
+}
+
+@Composable
+fun rememberPress(): Press {
+    val source = remember { MutableInteractionSource() }
+    val state = source.collectIsPressedAsState()
+    return remember(source) { Press(source, state) }
 }
 
 /** Fixed strengths for tints drawn from a colour, so no screen picks its own opacity. */
