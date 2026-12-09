@@ -117,7 +117,8 @@ srcs = {}
 for f in files():
     t = open(f).read(); srcs[f] = t
     app_funcs |= set(re.findall(r'\bfun\s+(?:<[^>]+>\s*)?(?:[\w.<>?]+\.)?(\w+)\s*\(', t))
-    app_names |= set(re.findall(r'\b(?:class|object|interface|typealias)\s+(\w+)', t))
+    app_names |= set(re.findall(r'\b(?:class|object|interface|typealias|val|var)\s+(\w+)', t))
+    app_names |= set(re.findall(r'^\s*([A-Z]\w*)\s*[,;(]?\s*$|^\s*([A-Z]\w*)\s*[,;(]', t, re.M) and [x for pair in re.findall(r'^\s*([A-Z]\w*)\s*(?:[,;(]|$)', t, re.M) for x in [pair]])
 
 def strip_comments_strings(t):
     t = re.sub(r'/\*.*?\*/', lambda m: re.sub(r'[^\n]', ' ', m.group(0)), t, flags=re.S)
@@ -164,6 +165,29 @@ for f, raw in srcs.items():
             problems.append((f, line_of(m.start()), f"import not found in API: {full}"))
     all_imported = {m.group(3) or m.group(1).rsplit('.',1)[-1] for m in re.finditer(r'^import\s+([\w.]+)(\.\*)?(?:\s+as\s+(\w+))?\s*$', t, re.M) if not m.group(2)}
     visible_pkgs = {p for p, n in imported.values()} | wild
+    # delegated state: `val x by state` needs getValue (and `var x by` also setValue) imported
+    rt_all = 'androidx.compose.runtime' in wild
+    for m in re.finditer(r'\b(val|var)\s+\w+(?:\s*:\s*[\w<>?.]+)?\s+by\s+(?!lazy\b|viewModels|activityViewModels)', t):
+        need = ['getValue'] + (['setValue'] if m.group(1) == 'var' else [])
+        for n in need:
+            if n not in all_imported and not rt_all:
+                problems.append((f, line_of(m.start()), f"`by` delegate needs import androidx.compose.runtime.{n}"))
+    # names used with no import: a class or function from an API listing that this file never imports (the compiler's "Unresolved reference")
+    code = '\n'.join(l for l in t.split('\n') if not l.startswith('import ') and not l.startswith('package '))
+    seen_missing = set()
+    for m in re.finditer(r'(?<![\w.])([A-Z][A-Za-z0-9]*)\b', code):
+        name = m.group(1)
+        if len(name) < 2: continue
+        ls = code.rfind('\n', 0, m.start()) + 1
+        before = code[ls:m.start()]
+        after = code[m.end():code.find('\n', m.end()) if code.find('\n', m.end()) >= 0 else len(code)]
+        if re.search(r'\b(val|var|object|class|interface|fun|typealias|enum class|data class)\s+$', before): continue   # being declared here
+        if not before.strip() and re.match(r'\s*[,(;{]|\s*$', after): continue                                      # an enum entry
+        if name in seen_missing or name in all_imported or name in app_names or name in app_funcs or name in KNOWN_OTHER: continue
+        pk = [p for p, syms in idx.pkg_syms.items() if name in syms and p.startswith('androidx.')]
+        if not pk or any(p in wild for p in pk) or any(w not in idx.pkg_syms for w in wild): continue   # a wildcard from a package with no listing may hold it
+        seen_missing.add(name)
+        problems.append((f, code.count('\n', 0, m.start()) + 1, f"{name} is used but not imported (it lives in {pk[0]})"))
     # calls
     for m in re.finditer(r'(?<![\w])(\.?)([A-Za-z_]\w*)\s*(?:<[^<>()]*>)?\s*\(', t):
         dotted, name = m.group(1) == '.', m.group(2)
