@@ -6,6 +6,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.contentDescription
@@ -24,25 +28,31 @@ fun ActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    source: MutableInteractionSource? = null,
 ) {
-    val m = modifier.heightIn(min = Measure.Action)
+    val m = modifier.heightIn(min = ButtonDefaults.MediumContainerHeight)
+    val pad = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight)
     val shapes = ButtonDefaults.shapes()
     val cs = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
     val press: () -> Unit = if (tone.commits) ({ haptics.committed(); onClick() }) else onClick
     when (tone) {
-        Tone.Main -> Button(onClick = press, modifier = m, enabled = enabled, shapes = shapes) { Text(label, maxLines = 1) }
-        Tone.Quiet -> FilledTonalButton(onClick = press, modifier = m, enabled = enabled, shapes = shapes) { Text(label, maxLines = 1) }
+        Tone.Main -> Button(onClick = press, modifier = m, enabled = enabled, shapes = shapes, contentPadding = pad, interactionSource = source) { ActionLabel(label) }
+        Tone.Quiet -> FilledTonalButton(onClick = press, modifier = m, enabled = enabled, shapes = shapes, contentPadding = pad, interactionSource = source) { ActionLabel(label) }
         Tone.Danger -> FilledTonalButton(
-            onClick = press, modifier = m, enabled = enabled, shapes = shapes,
+            onClick = press, modifier = m, enabled = enabled, shapes = shapes, contentPadding = pad, interactionSource = source,
             colors = ButtonDefaults.filledTonalButtonColors(containerColor = cs.errorContainer, contentColor = cs.onErrorContainer),
-        ) { Text(label, maxLines = 1) }
+        ) { ActionLabel(label) }
         Tone.DangerStrong -> Button(
-            onClick = press, modifier = m, enabled = enabled, shapes = shapes,
+            onClick = press, modifier = m, enabled = enabled, shapes = shapes, contentPadding = pad, interactionSource = source,
             colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError),
-        ) { Text(label, maxLines = 1) }
+        ) { ActionLabel(label) }
     }
 }
+
+/** The label of a full-size (Medium) button: Expressive gives that size the title style. */
+@Composable
+private fun ActionLabel(label: String) = Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
 
 /**
  * The only way to put an icon button on screen: every one gets the Expressive shape morph and press state, a spoken label,
@@ -71,6 +81,10 @@ data class Act(val label: String, val onClick: () -> Unit, val weight: Float = 1
 /** From this font size up, a row of actions becomes a column. */
 private const val STACK_FROM_SCALE = 1.3f
 
+/** How much wider a pressed button gets than its neighbours, and the least a weight may spring to. */
+private const val PRESSED_GROWTH = 1.2f
+private const val MIN_WEIGHT = 0.05f
+
 @Composable
 fun ActionRow(vararg acts: Act, modifier: Modifier = Modifier) {
     Spacer(Modifier.height(Space.S))
@@ -81,6 +95,12 @@ fun ActionRow(vararg acts: Act, modifier: Modifier = Modifier) {
         }
     } else Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
         // The main action always sits on the right, where Android people look for it.
-        acts.sortedBy { it.tone.commits }.forEach { ActionButton(it.label, it.tone, it.onClick, Modifier.weight(it.weight), enabled = it.enabled) }
+        // A button group: the one being pressed grows a little and its neighbours give way, as a spring.
+        acts.sortedBy { it.tone.commits }.forEach { a ->
+            val source = remember { MutableInteractionSource() }
+            val pressed by source.collectIsPressedAsState()
+            val grow by settleSpatial(if (pressed) PRESSED_GROWTH else 1f)
+            ActionButton(a.label, a.tone, a.onClick, Modifier.weight((a.weight * grow).coerceAtLeast(MIN_WEIGHT)), enabled = a.enabled, source = source)
+        }
     }
 }

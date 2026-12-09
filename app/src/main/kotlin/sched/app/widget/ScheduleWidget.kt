@@ -22,12 +22,12 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.appWidgetBackground
-import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
@@ -83,12 +83,9 @@ class ScheduleWidget : GlanceAppWidget() {
     @Composable
     private fun Content(snap: Snapshot) {
         val size = LocalSize.current
-        val ctx = LocalContext.current
         // The shell's outer corners belong to the launcher: it crops whatever is marked as the widget background to its own radius,
-        // so we draw no radius there. What we do own are the views inside, and the platform gives their radius too (it already
-        // assumes an 8 dp inset, close to our gap), so the blocks and the mic follow the launcher's corners on every phone.
-        val inner = ctx.resources.getDimension(android.R.dimen.system_app_widget_inner_radius) / ctx.resources.displayMetrics.density
-        if (size.width < STRIP_FROM) Tile() else Blocks(snap, size.height.value, inner.dp)
+        // so we draw no radius there. The views inside get theirs from the launcher too: see [Rounded].
+        if (size.width < STRIP_FROM) Tile() else Blocks(snap, size.height.value)
     }
 
     /** Narrow: the mic alone, tonal, so it sits among the icons instead of shouting. */
@@ -102,20 +99,19 @@ class ScheduleWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun Blocks(snap: Snapshot, heightDp: Float, inner: Dp) {
+    private fun Blocks(snap: Snapshot, heightDp: Float) {
         val blocks = WidgetLayout.build(snap.now, snap.entries, heightDp)
         Column(modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(GlanceTheme.colors.widgetBackground).padding(WidgetLayout.PAD.dp)) {
             blocks.forEachIndexed { i, b ->
                 if (i > 0) Spacer(GlanceModifier.height(WidgetLayout.GAP.dp))
-                if (!b.footer) Block(b, inner, GlanceModifier.fillMaxWidth())
+                if (!b.footer) Block(b, GlanceModifier.fillMaxWidth())
                 else Row(modifier = GlanceModifier.fillMaxWidth().height(WidgetLayout.MIC.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Block(b, inner, GlanceModifier.defaultWeight())
+                    Block(b, GlanceModifier.defaultWeight())
                     Spacer(GlanceModifier.width(WidgetLayout.GAP.dp))
                     // Same gap as everywhere else; the mic reads as its own control by colour, not by distance.
-                    Box(
-                        modifier = GlanceModifier.size(WidgetLayout.MIC.dp).background(GlanceTheme.colors.primary).cornerRadius(inner)
-                            .clickable(actionStartActivity<CaptureActivity>()),
-                        contentAlignment = Alignment.Center,
+                    Rounded(
+                        GlanceTheme.colors.primary, GlanceModifier.size(WidgetLayout.MIC.dp).clickable(actionStartActivity<CaptureActivity>()),
+                        Alignment.Center,
                     ) { Mic(GlanceTheme.colors.onPrimary, BLOCK_MIC) }
                 }
             }
@@ -123,17 +119,29 @@ class ScheduleWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun Block(b: WidgetBlock, inner: Dp, modifier: GlanceModifier) {
+    private fun Block(b: WidgetBlock, modifier: GlanceModifier) {
         // The app's own roles: the current block is the focal (container) colour, the rest are quiet, and only the mic is solid.
         val c = GlanceTheme.colors
         val label = if (b.current) c.onPrimaryContainer else c.onSurfaceVariant
         val title = if (b.current) c.onPrimaryContainer else c.onSurface
-        Column(
-            modifier = modifier.height(b.heightDp.dp).background(if (b.current) c.primaryContainer else c.surfaceVariant)
-                .cornerRadius(inner).padding(horizontal = (WidgetLayout.GAP * 2).dp, vertical = WidgetLayout.GAP.dp).clickable(open(b.occ)),
-        ) {
-            Text(b.label, maxLines = 1, style = TextStyle(color = label, fontSize = WidgetLayout.LABEL_SP.sp, fontWeight = FontWeight.Medium))
-            Text(b.title, maxLines = 1, style = TextStyle(color = title, fontSize = WidgetLayout.TITLE_SP.sp, fontWeight = FontWeight.Medium))
+        Rounded(if (b.current) c.primaryContainer else c.surfaceVariant, modifier.height(b.heightDp.dp).clickable(open(b.occ))) {
+            Column(modifier = GlanceModifier.fillMaxSize().padding(horizontal = (WidgetLayout.GAP * 2).dp, vertical = WidgetLayout.GAP.dp)) {
+                Text(b.label, maxLines = 1, style = TextStyle(color = label, fontSize = WidgetLayout.LABEL_SP.sp, fontWeight = FontWeight.Medium))
+                Text(b.title, maxLines = 1, style = TextStyle(color = title, fontSize = WidgetLayout.TITLE_SP.sp, fontWeight = FontWeight.Medium))
+            }
+        }
+    }
+
+    /**
+     * A filled area inside the widget. Its corners are drawn by a shape whose radius is the platform's "inner radius" attribute,
+     * which the launcher resolves itself (res/drawable/widget_inner.xml): the widget's outer corners are the launcher's, and what
+     * sits inside follows them whatever the phone or launcher. The colour comes from the widget's theme.
+     */
+    @Composable
+    private fun Rounded(fill: ColorProvider, modifier: GlanceModifier, align: Alignment = Alignment.TopStart, content: @Composable () -> Unit) {
+        Box(modifier, align) {
+            Image(ImageProvider(R.drawable.widget_inner), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds, ColorFilter.tint(fill))
+            content()
         }
     }
 

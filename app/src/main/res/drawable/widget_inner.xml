@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rounded fill of everything inside the widget. The corner radius is the launcher's own: it resolves this attribute in the
+     widget's theme, so a launcher with rounder widgets gets rounder blocks. The colour is set in code. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FFFFFFFF" />
+    <corners android:radius="?android:attr/appWidgetInnerRadius" />
+</shape>

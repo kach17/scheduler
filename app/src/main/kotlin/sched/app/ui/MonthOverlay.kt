@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,9 +69,11 @@ private fun DayCell(c: MonthCell, selected: Boolean, onClick: () -> Unit, modifi
     val fill = settle(if (selected) cs.primary else if (c.today) cs.primaryContainer else cs.surfaceContainerHigh)
     val ink = settle(if (selected) cs.onPrimary else if (c.today) cs.onPrimaryContainer else cs.onSurface)
     val dim = if (!c.inMonth) Dim.Off else if (c.past && !selected) Dim.Past else Dim.None
-    Column(modifier.heightIn(min = Measure.Touch).dimmed(dim).tappable(onClick, minTouch = false).spoken(Texts.dayDescription(c.date, c.count), chosen = selected),
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Column(modifier.heightIn(min = Measure.Touch).dimmed(dim).tappable(onClick, minTouch = false, source = source).spoken(Texts.dayDescription(c.date, c.count), chosen = selected),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(DAY_DISC).disc(fill), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(DAY_DISC).pressDisc(fill, pressed), contentAlignment = Alignment.Center) {
             CappedFontScale { Text(c.date.dayOfMonth.toString(), color = ink, style = MaterialTheme.typography.bodyMedium) }
         }
         Row(Modifier.height(DOT * 2).padding(top = Space.Xxs), horizontalArrangement = Arrangement.spacedBy(Space.Xxs)) {

@@ -16,7 +16,7 @@ Offline, voice-controlled scheduler for people with ADHD. Hold the mic, say one 
 3. **Spoken replies only after spoken commands**, and mutable in Settings.
 4. **No network, no accounts, no sync, no analytics.** No INTERNET permission. No phone-calendar reading. Calendar `.ics` files are imported from Settings only.
 5. **Proposals apply only on confirm; every change is undoable.** This lives in `ScheduleService`; do not bypass it.
-6. **Settings stay at three settings (Sleep hours, Spacing, Spoken replies) and one action (Import).** Every extra setting is a decision for the user.
+6. **Settings stay at four settings (Sleep hours, Spacing, Theme, Spoken replies) and one action (Import).** Every extra setting is a decision for the user.
 7. **No new dependencies** beyond what `app/build.gradle.kts` already lists, except to make it build. The widget's Jetpack Glance (`glance-appwidget`, `glance-material3`) is already added and is the only one allowed.
 8. **No new screens, features, animations, icons or copy.** All copy is in `presentation/Texts.kt`; change wording only if asked.
 

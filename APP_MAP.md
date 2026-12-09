@@ -67,33 +67,35 @@ Guideline used: Android's own: important first, brief titles, show the value, gr
 2. **Planning**
    - **Sleep hours** — row, shows "22:00 – 07:00", opens the two time pickers. Nothing is planned inside it.
    - **Spacing** — row, shows the current choice, opens a short list of choices. Space kept free around each item.
-3. **Voice**
+3. **Look**
+   - **Theme** — row, shows System / Light / Dark, opens a short list of choices. Kept at the owner's request, although the phone has its own setting.
+4. **Voice**
    - **Spoken replies** — switch. After you speak a command.
-4. **Calendar**
+5. **Calendar**
    - **Import a calendar file** — an action, so it reads as one: chevron, no value.
-5. Footer: "Everything stays on this phone."
+6. Footer: "Everything stays on this phone."
 
 **What changes from today**
 | Today | Becomes | Why |
 |---|---|---|
-| Theme (System / Light / Dark) | Removed. Follows the phone. | Android already has this setting; one less decision. |
+| Theme: three buttons inline | Theme: a row that shows its value (kept) | Same pattern as the other rows. Removed for a day, then restored on request. |
 | Countdown switch | Removed. Always on. | "Make time visible" is the point of the app, not a preference. |
 | Gap between things: three buttons inline | Spacing: a row that shows its value | Same pattern as every other row. |
-| Section names Day / Look / Voice / Calendar | Planning / Voice / Calendar | "Look" is gone; "Day" says nothing. |
+| Section names Day / Look / Voice / Calendar | Planning / Look / Voice / Calendar | "Day" said nothing; "Look" stays, holding Theme. |
 | Spoken replies: switch | unchanged | |
 | Import row | unchanged, in Calendar | It is not a preference but nothing else would find it. |
 
-That leaves two choices and one switch (Sleep hours, Spacing, Spoken replies), which keeps the rule that settings stay few.
+That leaves three choices and one switch (Sleep hours, Spacing, Theme, Spoken replies), which keeps the rule that settings stay few.
 
 ## Decisions (settled)
 1. The edit form keeps one Save/Add button; the brief says so.
 2. Motion stays (slides, sheets, listening veil); the brief says "motion explains where things come from and go".
-3. Settings are three settings and one action; the brief says so.
+3. Settings are four settings (Sleep hours, Spacing, Theme, Spoken replies) and one action (Import); the brief says so.
 4. Colour is dropped from the brief (not in More options).
 5. Hold-to-talk stays; tap-to-toggle only if testing shows the need.
 
 ## Order of work (done except the device pass)
 1. **Conditions.** Fix every **gap** above: mic denied for good (message and fix), widget mic without permission, the mic's unavailable look, the first-load flash, the quiet cue for Setup on the Settings button, and one catch-all for unexpected errors. Each gets a check where it can be tested without a phone.
-2. **Settings restructure.** Rows, Spacing choice list, Theme and Countdown removed, section names.
+2. **Settings restructure.** Rows, Spacing choice list, Countdown removed (Theme kept), section names.
 3. **Brief updated** to match what was decided.
 4. **Device pass:** font scale, TalkBack, right-to-left, rotation, landscape.

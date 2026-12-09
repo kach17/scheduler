@@ -5,7 +5,6 @@ import androidx.compose.ui.platform.LocalDensity
 import sched.core.Fmt
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
@@ -16,9 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import sched.app.logic.Continuous
@@ -41,7 +38,6 @@ private val HEADER_DROP = 28.dp
 private val NOW_LINE = 2.dp
 private val NOW_LINE_X = 58.dp
 private val NOW_DOT = 12.dp
-private val OUTLINE = 1.5.dp
 private val LANE_STEP = 20.dp           // overlapping blocks step in by this much
 
 /**
@@ -74,30 +70,28 @@ fun Timeline(
     ) {
         hint?.let {
             val y = maxOf(layout.nowDp, layout.hours.firstOrNull()?.topDp ?: 0f)
-            Text(it, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.offset(x = GUTTER, y = y.dp + Space.Xl).padding(end = Space.Xl))
+            Text(it, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.placedAt(y.dp + Space.Xl, start = GUTTER, end = Space.Xl))
         }
         layout.hours.forEach { h ->
             Text(
-                h.label, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.End, modifier = Modifier.offset(y = h.topDp.dp - LABEL_LIFT).width(LABEL_W).decorative(),
+                h.label, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelMediumEmphasized,
+                textAlign = TextAlign.End, modifier = Modifier.placedAt(h.topDp.dp - LABEL_LIFT).width(LABEL_W).decorative(),
             )
         }
         layout.headers.drop(1).forEach { d ->
             Text(
                 d.title, color = cs.primary, style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.offset(x = Space.Xl, y = d.topDp.dp + HEADER_DROP).asHeading(),
+                modifier = Modifier.placedAt(d.topDp.dp + HEADER_DROP, start = Space.Xl).asHeading(),
             )
         }
         layout.nights.forEachIndexed { i, n ->
             val after = layout.headers.getOrNull(i + 1)
-            Box(
-                Modifier.offset(x = GUTTER, y = n.topDp.dp + Space.S).padding(end = Space.L).fillMaxWidth().height(n.heightDp.dp - Space.S * 2)
-                    .background(Brush.verticalGradient(listOf(cs.primary.tint(Emphasis.NightTop), cs.primary.tint(Emphasis.NightBottom))), MaterialTheme.shapes.large)
-                    .border(OUTLINE, cs.outline, MaterialTheme.shapes.large),
-                contentAlignment = Alignment.Center,
-            ) {
-                val day = after?.date?.dayOfWeek?.getDisplayName(TextStyle.FULL, Locale.getDefault()) ?: ""
-                Text(Texts.dayBegins(day), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            // The night is an ordinary quiet block, in the same family as the others: no gradient, no outline of its own.
+            AppSurface(Role.Night, Modifier.placedAt(n.topDp.dp + Space.S, start = GUTTER, end = Space.L).fillMaxWidth().height(n.heightDp.dp - Space.S * 2)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val day = after?.date?.dayOfWeek?.getDisplayName(TextStyle.FULL, Locale.getDefault()) ?: ""
+                    Text(Texts.dayBegins(day), style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
         layout.blocks.forEach { b ->
@@ -112,15 +106,16 @@ fun Timeline(
         // The past fades back; the now-line sits on top of everything.
         if (layout.nowDp > 0f) {
             Box(Modifier.fillMaxWidth().height(layout.nowDp.dp).background(cs.surface.tint(Emphasis.PastVeil)))
-            Box(Modifier.offset(x = NOW_LINE_X, y = layout.nowDp.dp - NOW_LINE / 2).padding(end = Space.L).fillMaxWidth().height(NOW_LINE).background(cs.primary))
-            Box(Modifier.offset(x = LABEL_W, y = layout.nowDp.dp - NOW_DOT / 2).size(NOW_DOT).disc(cs.primary))
+            Box(Modifier.placedAt(layout.nowDp.dp - NOW_LINE / 2, start = NOW_LINE_X, end = Space.L).fillMaxWidth().height(NOW_LINE).background(cs.primary))
+            Box(Modifier.placedAt(layout.nowDp.dp - NOW_DOT / 2, start = LABEL_W).size(NOW_DOT).disc(cs.primary))
         }
     }
 }
 
 /** Where a block sits on the timeline: its lane across, its start down, its length tall. */
 private fun Modifier.placed(b: PlacedBlock): Modifier =
-    offset(x = GUTTER + LANE_STEP * b.lane, y = b.topDp.dp).padding(end = Space.L + LANE_STEP * b.lane).fillMaxWidth().height(b.heightDp.dp)
+    // Padding first, so the width left over is measured after the gutter: the right edge always stops at the screen's margin.
+    placedAt(b.topDp.dp, start = GUTTER + LANE_STEP * b.lane, end = Space.L + LANE_STEP * b.lane).fillMaxWidth().height(b.heightDp.dp)
 
 @Composable
 private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, selected: Boolean, note: String?, onTap: (Occurrence) -> Unit, modifier: Modifier = Modifier.fillMaxSize()) {
@@ -139,7 +134,7 @@ private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, selected
                 val elapsed = Duration.between(o.range.start, now).toMinutes().coerceAtLeast(0)
                 Box(Modifier.fillMaxWidth().height((elapsed * ContinuousLayout.DP_PER_MIN).dp.coerceAtMost(b.heightDp.dp)).background(cs.primary.tint(Emphasis.Progress)))
             }
-            val titleStyle = if (isFocal) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium
+            val titleStyle = if (isFocal) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.titleMediumEmphasized
             val subStyle = MaterialTheme.typography.bodyMedium
             val title = o.item.title.ifBlank { Texts.REMINDER }
             val t = Fmt.time(o.range.start)
@@ -150,9 +145,9 @@ private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, selected
             val two = with(LocalDensity.current) { b.heightDp.dp >= pad + titleStyle.lineHeight.toDp() + subStyle.lineHeight.toDp() }
             Column(Modifier.padding(horizontal = Space.L, vertical = Space.M).padding(top = if (isFocal) Space.S else 0.dp)) {
                 if (two) {
-                    Text(title, style = titleStyle, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Text(title, style = titleStyle, maxLines = 1)
                     Text(sub, style = subStyle, color = LocalContentColor.current.tint(Emphasis.Secondary), maxLines = 1)
-                } else Text("$title · $t", style = titleStyle, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else Text("$title · $t", style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

@@ -14,7 +14,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 /** Closes whatever is on top. Sheets and overlays close through this. */
 val LocalBack = staticCompositionLocalOf<() -> Unit> { {} }
 
-/** Set only inside a screen that has somewhere to go back to: its [ScreenBar] then shows the back arrow by itself. */
+/** Set only inside a screen that has somewhere to go back to: its top bar then shows the back arrow by itself. */
 val LocalScreenBack = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /** The root of the app: the phone's Back is taken only while something is open that it should close. */

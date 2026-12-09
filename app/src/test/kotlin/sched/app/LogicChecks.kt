@@ -117,6 +117,11 @@ fun main() {
         check2(Texts.dayDescription(today, 1).endsWith(", 1 item"), "one")
         check2(!Texts.dayDescription(today, 0).contains("item"), "none")
     }
+    check("theme: system follows the phone, light and dark do not; unknown names fall back to system") {
+        eq(ThemeChoice.SYSTEM.dark(true), true); eq(ThemeChoice.SYSTEM.dark(false), false)
+        eq(ThemeChoice.LIGHT.dark(true), false); eq(ThemeChoice.DARK.dark(false), true)
+        eq(ThemeChoice.named("DARK"), ThemeChoice.DARK); eq(ThemeChoice.named("x"), ThemeChoice.SYSTEM); eq(ThemeChoice.named(null), ThemeChoice.SYSTEM)
+    }
     check("chip: says Now on today, Today from another day") { eq(Texts.backChip(true), "Now"); eq(Texts.backChip(false), "Today") }
     check("draft: from an occurrence, push an end past the start, spot changes") {
         val a = occ("Dentist", 17, 45, 18, 30)
@@ -273,13 +278,13 @@ END:VCALENDAR"""
     check("settings: the model builds core settings and the sleep window from the store") {
         val store = object : SettingsStore {
             override var sleepFrom = LocalTime.of(23, 0); override var sleepTo = LocalTime.of(7, 0)
-            override var gapMinutes = 10; override var speakReplies = true
+            override var gapMinutes = 10; override var speakReplies = true; override var theme = ThemeChoice.SYSTEM
         }
         val m = SettingsModel(store)
         eq(m.core().buffer, Duration.ofMinutes(10)); eq(m.sleepWindow(), LocalTime.of(7, 0) to LocalTime.of(23, 0))
-        m.setSleep(LocalTime.of(0, 30), LocalTime.of(8, 0)); m.setGap(GapChoice.TWENTY); m.setSpeakReplies(false)
+        m.setSleep(LocalTime.of(0, 30), LocalTime.of(8, 0)); m.setGap(GapChoice.TWENTY); m.setSpeakReplies(false); m.setTheme(ThemeChoice.DARK)
         eq(m.core().buffer, Duration.ofMinutes(20)); eq(m.core().blocked.first().from, LocalTime.of(0, 30))
-        eq(m.ui(), SettingsUi(LocalTime.of(0, 30), LocalTime.of(8, 0), GapChoice.TWENTY, false))
+        eq(m.ui(), SettingsUi(LocalTime.of(0, 30), LocalTime.of(8, 0), GapChoice.TWENTY, false, ThemeChoice.DARK))
     }
 
     val tomorrow = NOW.toLocalDate().plusDays(1)
@@ -556,7 +561,10 @@ END:VCALENDAR"""
             Regex("""semantics \{ contentDescription"""),
             Regex("""(?<![\w.])(IconButton|FilledTonalIconButton|TextButton|OutlinedButton|FilledIconButton|Button|FilledTonalButton|ToggleButton)\("""),  // every button has the same press states
             Regex("""BackHandler"""),            // Back is listened for once, in KitNav
+            Regex("""TopAppBar\(|FlexibleTopAppBar\(|TimePickerDialog\("""),  // bars and pickers come from the kit, in their Expressive form
+            Regex("""\bFontWeight\b"""),       // weight comes from the Expressive emphasized styles, never by hand
             Regex("""Texts\.CLOSE"""),           // sheets close by swipe, scrim and Back, not by a button of their own
+            Regex("""\.offset\(|\boffset\("""),  // things are placed with placedAt: sides by padding, so nothing can run past the screen's edge
         )
         // A number with a unit is only allowed where it is given a name: `val GUTTER = 64.dp`. Zero is not a size.
         val unit = Regex("""(?<![\w.])\d+(\.\d+)?f?\.(dp|sp)\b""")

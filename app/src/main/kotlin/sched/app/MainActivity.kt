@@ -6,11 +6,13 @@ import android.os.Build
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.content.ContextCompat
@@ -35,9 +37,16 @@ class MainActivity : ComponentActivity() {
             askMic = { askMicLater.launch(Manifest.permission.RECORD_AUDIO) },
             askNotifications = { if (Build.VERSION.SDK_INT >= 33) askNotificationsLater.launch(Manifest.permission.POST_NOTIFICATIONS) })
         if (savedInstanceState == null) openFromWidget(intent)
-        enableEdgeToEdge()   // bars follow the phone's light or dark, like the rest of the app
         setContent {
-            SchedTheme {
+            val look by vm.settings.collectAsState()
+            // Bars follow the app's own light/dark choice, which can differ from the phone's.
+            val dark = look.theme.dark(isSystemInDarkTheme())
+            DisposableEffect(dark) {
+                val bar = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
+                onDispose { }
+            }
+            SchedTheme(look.theme) {
                 // First run is a short line of steps kept here; once it is over, Now and Settings are the ViewModel's.
                 var first by rememberSaveable { mutableStateOf<Step?>(if (prefs.firstRunDone) null else Step.FirstMic) }
                 val app by vm.state.collectAsState()

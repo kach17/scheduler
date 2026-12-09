@@ -36,6 +36,7 @@ The first three rows are checked by `LogicChecks` ("architecture: ..."). Run the
 | What Back closes, and how layers (screens, sheets, overlays) are closed | `presentation/Back.kt` decides, `ui/KitNav.kt` listens (once) | a `BackHandler`, a close button or an `onDismiss` on a screen (checked) |
 | What the screens ask the phone for (mic, settings pages, files) | `ui/AppActions.kt`, provided once | passing it down as parameters |
 | What a screen reader hears (headings, spoken labels, decoration, what is out of reach behind a panel), and what happens at large font sizes | the kit: `asHeading`, `spoken`, `decorative`, `inert` (`KitInteraction`), `CappedFontScale` (`KitLayout`), `ActionRow` stacking | `contentDescription` or a fixed-size shape around text on a screen (checked) |
+| Where things sit on a hand-laid screen (the timeline) | the kit: `placedAt` (sides by padding, top by offset) | an `offset(` in a screen (checked): an offset on the sides runs past the screen's edge |
 | Repeated screen pieces | the kit: `KitButtons`, `KitText`, `KitGroup` (rows, sections, choices), `KitSurface` (sheets, messages) | a second, similar component |
 | Colours, shapes, type | `MaterialTheme` (dynamic colour) | a hard-coded colour, radius or font size |
 | The capture bar's behaviour | `CaptureSession` (checked); the activity only draws and connects it | logic in `CaptureActivity` |
@@ -73,7 +74,7 @@ They look alike (both turn `SpeechEvent`s into an `Assistant` call) but differ i
   5. its wording in `Texts`; its look through `OutcomePresenter`.
 - A sentence the app got wrong in real use: add it to `Corpus.kt` (or `GAPS` if not fixed yet). Sentences it did not understand are kept on the phone in `files/unrecognised.txt`; nothing leaves the device.
 - A new screen or sheet: draw it on the design canvas first, add a `Panel` case, reuse the kit; related things go in an `AppGroup` under a `Section` (2dp inside a group, corners by position, one container colour), never spaced by hand.
-- A new setting: don't. Settings stay at three settings and one action (see APP_MAP.md).
+- A new setting: don't. Settings stay at four settings and one action (see APP_MAP.md).
 
 ## Deliberately not here
 

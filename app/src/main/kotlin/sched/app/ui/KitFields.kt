@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -46,7 +47,7 @@ fun AppTextField(
     onImeAction: () -> Unit = {},
     trailing: (@Composable () -> Unit)? = null,
     autoFocus: Boolean = false,
-    shape: Shape = MaterialTheme.shapes.large,
+    shape: Shape = TextFieldDefaults.roundedShape,
 ) {
     val focus = remember { FocusRequester() }
     if (autoFocus) LaunchedEffect(Unit) { focus.requestFocus() }
@@ -59,7 +60,8 @@ fun AppTextField(
     when (field) {
         Field.Outlined -> OutlinedTextField(
             value = value, onValueChange = onValueChange, modifier = m, label = labelText, placeholder = hint, trailingIcon = trailing,
-            singleLine = true, shape = shape, keyboardOptions = options, keyboardActions = actions,
+            singleLine = true, shape = OutlinedTextFieldDefaults.roundedShape.takeIf { shape === TextFieldDefaults.roundedShape } ?: shape,
+            keyboardOptions = options, keyboardActions = actions,
         )
         else -> {
             val box = when (field) { Field.Bare -> Color.Transparent; Field.Grouped -> Role.Group.container(); else -> cs.surfaceContainerHighest }

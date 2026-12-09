@@ -58,7 +58,7 @@ class CaptureActivity : ComponentActivity() {
         ) { st -> shown.value = st; if (st == CaptureState.Closed) finish() }
         session = s
         setContent {
-            SchedTheme {
+            SchedTheme(graph.settingsModel.ui().theme) {
                 CaptureScreen(
                     state = shown.value,
                     onKeyboard = s::openKeyboard,

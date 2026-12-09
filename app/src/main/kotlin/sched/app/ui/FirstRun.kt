@@ -15,7 +15,7 @@ fun FirstRunScreen(
     AppScreen {
     Column(Modifier.fillMaxSize().padding(horizontal = Space.Xl), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
-        AppSurface(Role.Accent, Modifier.size(Measure.Hero)) {
+        AppSurface(Role.Accent, Modifier.size(Measure.Hero), shape = heroShape()) {
             Box(contentAlignment = Alignment.Center) { if (bell) BellGlyph(size = Measure.Hero / 2.5f) else MicGlyph(size = Measure.Hero / 2.5f) }
         }
         Spacer(Modifier.height(Space.Xxl + Space.S))

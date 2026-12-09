@@ -184,22 +184,20 @@ fun NowScreen(vm: MainViewModel) {
 @Composable
 private fun TopBar(title: String, caption: String, waiting: Int, needsSetup: Boolean, onWaiting: () -> Unit, onSettings: () -> Unit, onTitle: () -> Unit, onSwipe: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    ScreenBar(
-        align = Alignment.Top,
-        trailing = {
-            Badged(needsSetup) {
-                AppTonalIconButton(onClick = onSettings, label = if (needsSetup) Texts.SETTINGS_ATTENTION else Texts.SETTINGS, modifier = Modifier.size(Measure.Touch)) { TuneGlyph() }
-            }
-        },
-    ) {
-        // Tap the date for the month; drag it sideways for the next or previous day.
-        Column(Modifier.tappable(onTitle, label = Texts.CHOOSE_DATE).swipeDays(onSwipe)) {
-            ScreenTitle(title)
-            if (caption.isNotEmpty()) Caption(caption)
-        }
+    Column {
+        AppTopBar(
+            title = { Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, maxLines = 1, modifier = Modifier.asHeading().tappable(onTitle, label = Texts.CHOOSE_DATE).swipeDays(onSwipe)) },
+            subtitle = caption.takeIf { it.isNotEmpty() }?.let { c -> { Text(c, style = MaterialTheme.typography.titleSmallEmphasized, color = cs.primary, maxLines = 1) } },
+            actions = {
+                Badged(needsSetup) {
+                    AppTonalIconButton(onClick = onSettings, label = if (needsSetup) Texts.SETTINGS_ATTENTION else Texts.SETTINGS, modifier = Modifier.size(Measure.Touch)) { TuneGlyph() }
+                }
+            },
+        )
+        // What is waiting sits under the bar, a full touch target of its own.
         if (waiting > 0) Text(
             Texts.stillOnList(waiting), color = cs.tertiary, style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.tappable(onWaiting).wrapContentHeight(Alignment.CenterVertically),
+            modifier = Modifier.padding(horizontal = Space.Xl).tappable(onWaiting).wrapContentHeight(Alignment.CenterVertically),
         )
     }
 }

@@ -1,5 +1,6 @@
 package sched.app.ui
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.defaultMinSize
@@ -7,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -29,10 +31,13 @@ import androidx.compose.ui.unit.dp
  */
 
 @Composable
-fun Modifier.tappable(onClick: () -> Unit, shape: Shape = MaterialTheme.shapes.medium, label: String? = null, minTouch: Boolean = true): Modifier =
+fun Modifier.tappable(
+    onClick: () -> Unit, shape: Shape = MaterialTheme.shapes.medium, label: String? = null, minTouch: Boolean = true,
+    source: MutableInteractionSource? = null,
+): Modifier =
     (if (minTouch) defaultMinSize(minHeight = Measure.Touch) else this)
         .clip(shape)
-        .clickable(role = SemanticsRole.Button, onClickLabel = label, onClick = onClick)
+        .clickable(interactionSource = source, indication = LocalIndication.current, role = SemanticsRole.Button, onClickLabel = label, onClick = onClick)
 
 /** The empty area behind a panel: a tap closes the panel. No ripple, no role: it is not a control. */
 @Composable
@@ -60,15 +65,18 @@ fun Modifier.spoken(text: String, chosen: Boolean? = null): Modifier =
 /** The few strengths of "less there". */
 enum class Dim(val level: Float) { None(1f), Past(0.55f), Off(0.38f) }
 
-fun Modifier.dimmed(dim: Dim): Modifier = if (dim == Dim.None) this else alpha(dim.level)
+/** Dims by the strength given, easing there with the theme's spring when the state changes (a button going off, a block becoming past). */
+@Composable
+fun Modifier.dimmed(dim: Dim): Modifier {
+    val level = settleFloat(dim.level)
+    return graphicsLayer { alpha = level.value }
+}
 
 /** Fixed strengths for tints drawn from a colour, so no screen picks its own opacity. */
 object Emphasis {
     const val Secondary = 0.8f
     const val Progress = 0.16f
     const val PastVeil = 0.62f
-    const val NightTop = 0.14f
-    const val NightBottom = 0.02f
     const val ListeningVeil = 0.82f
 }
 

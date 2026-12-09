@@ -11,6 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import sched.app.presentation.GapChoice
+import sched.app.presentation.ThemeChoice
 import sched.app.presentation.Texts
 import sched.core.Fmt
 
@@ -22,14 +23,11 @@ fun SettingsScreen(vm: MainViewModel, resumes: Int) {
     val preview by vm.importPreview.collectAsState()
     var sleepOpen by rememberSaveable { mutableStateOf(false) }
     var spacingOpen by rememberSaveable { mutableStateOf(false) }
+    var themeOpen by rememberSaveable { mutableStateOf(false) }
 
     AppScreen {
-        Column(Modifier.fillMaxSize()) {
-            // The title row stays put while the settings scroll under it.
-            ScreenBar {
-                ScreenTitle(Texts.SETTINGS)
-            }
-            Sections(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.L)) {
+        CollapsingScreen(Texts.SETTINGS) { scrolls ->
+            Sections(scrolls.verticalScroll(rememberScrollState()).padding(horizontal = Space.L)) {
                 // Only what still needs doing, read from the phone again each time the person comes back from a system page.
                 // When everything works there is nothing to show, so the section is not there at all.
                 val setup = remember(resumes) { vm.setup.all().filter { !it.ok } }
@@ -54,6 +52,9 @@ fun SettingsScreen(vm: MainViewModel, resumes: Int) {
                         )
                     }
                 }
+                Section(Texts.SECTION_LOOK) {
+                    ListRow(Texts.THEME_TITLE, Slot.Alone, onClick = { themeOpen = true }, trailing = { RowTrailing(st.theme.label) })
+                }
                 Section(Texts.SECTION_VOICE) {
                     SwitchRow(Texts.SPOKEN_REPLIES, st.speakReplies, vm::setSpeakReplies, Slot.Alone, supporting = Texts.SPOKEN_REPLIES_HELP)
                 }
@@ -74,6 +75,8 @@ fun SettingsScreen(vm: MainViewModel, resumes: Int) {
     )
 
     if (spacingOpen) AppChoiceDialog(Texts.SPACING, GapChoice.entries, st.gap, onSelect = { vm.setGap(it); spacingOpen = false }, onDismiss = { spacingOpen = false })
+
+    if (themeOpen) AppChoiceDialog(Texts.THEME_TITLE, ThemeChoice.entries, st.theme, onSelect = { vm.setTheme(it); themeOpen = false }, onDismiss = { themeOpen = false })
 
     preview?.let { p -> ImportSheet(p, onConfirm = vm::confirmImport) }
 }

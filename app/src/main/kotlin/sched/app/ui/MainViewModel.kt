@@ -199,6 +199,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setSleep(from: LocalTime, to: LocalTime) { change { setSleep(from, to) }; refresh() }
     fun setGap(g: GapChoice) = change { setGap(g) }
     fun setSpeakReplies(on: Boolean) = change { setSpeakReplies(on) }
+    fun setTheme(t: ThemeChoice) = change { setTheme(t) }
 
     /** Reads the chosen .ics file (Android's part) and asks [CalendarImport] what is new. Nothing is added until confirmed. */
     fun previewImport(resolver: ContentResolver, uri: Uri) {

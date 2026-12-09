@@ -24,7 +24,7 @@ People with ADHD who lose track of time, struggle to start tasks, and forget thi
 - A home-screen widget (next item + mic) opens a small capture bar, never the app. It listens hands-free for one sentence; this is the only hands-free place.
 
 ## Screens
-The design canvas is the source of truth (boards V5 to V7 for the app, V8 for the capture bar, W1 and W2 for the widget). In short: **Now** (the timeline, one quiet status line, a toolbar with Type and the mic), one **sheet** at a time for questions, proposals, lists and edits, **Settings** (three settings and one action), three **first-run** screens, and the widget's **capture bar**.
+The design canvas is the source of truth (boards V5 to V7 for the app, V8 for the capture bar, W1 and W2 for the widget). In short: **Now** (the timeline, one quiet status line, a toolbar with Type and the mic), one **sheet** at a time for questions, proposals, lists and edits, **Settings** (four settings and one action), three **first-run** screens, and the widget's **capture bar**.
 
 ## What it does
 - **Appointments:** create, update, move, cancel, query, daily/weekly view, conflict detection.

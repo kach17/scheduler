@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
 package sched.app.ui
 
@@ -24,7 +24,7 @@ fun TimeStepsDialog(titles: List<String>, initial: (step: Int, picked: List<Loca
         val from = initial(step, picked.toList())
         val state = rememberTimePickerState(from.hour, from.minute, is24Hour = Fmt.use24Hour())
         val last = step == titles.lastIndex
-        AppDialog(
+        AppTimeDialog(
             title = titles[step],
             onDismiss = onDismiss,
             content = { TimePicker(state = state) },

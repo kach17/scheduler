@@ -24,6 +24,12 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -111,6 +117,24 @@ fun settle(target: Color): Color = animateColorAsState(target, MaterialTheme.mot
 /** A number that follows its target. Returns the State so a draw block can read it without recomposing anything. */
 @Composable
 fun settleFloat(target: Float): State<Float> = animateFloatAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "float")
+
+/** A number that follows its target the way things move in space (size, width, shape): a spring that may overshoot a little. */
+@Composable
+fun settleSpatial(target: Float): State<Float> = animateFloatAsState(target, MaterialTheme.motionScheme.defaultSpatialSpec<Float>(), label = "spatial")
+
+/** The corners of a shape, eased to the shape given whenever it changes (pressed, selected). Theme corners are fixed sizes, so they are read without a shape size. */
+@Composable
+fun settleShape(target: CornerBasedShape): Shape {
+    val d = LocalDensity.current
+    val s = Size.Zero
+    val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val a = animateFloatAsState(target.topStart.toPx(s, d), spec, label = "corner").value
+    val b = animateFloatAsState(target.topEnd.toPx(s, d), spec, label = "corner").value
+    val c = animateFloatAsState(target.bottomEnd.toPx(s, d), spec, label = "corner").value
+    val e = animateFloatAsState(target.bottomStart.toPx(s, d), spec, label = "corner").value
+    // A spring can overshoot below zero; a corner cannot.
+    return RoundedCornerShape(CornerSize(a.coerceAtLeast(0f)), CornerSize(b.coerceAtLeast(0f)), CornerSize(c.coerceAtLeast(0f)), CornerSize(e.coerceAtLeast(0f)))
+}
 
 /** A container whose size changes (a sheet changing its content) eases to the new size instead of jumping. */
 @Composable

@@ -91,6 +91,8 @@ object Texts {
     const val BEDTIME = "Bedtime"
     const val WAKE_UP = "Wake-up"
     const val SLEEP = "Sleep hours"
+    const val SECTION_LOOK = "Look"
+    const val THEME_TITLE = "Theme"
     const val SPACING = "Spacing"
     const val SECTION_PLANNING = "Planning"
     const val SPACING_HELP = "Space kept free around each item."

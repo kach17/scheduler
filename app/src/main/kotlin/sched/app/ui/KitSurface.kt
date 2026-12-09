@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,6 +57,8 @@ enum class Role {
     Accent,
     /** An ordinary block on the timeline. */
     Block,
+    /** The sleeping hours between two days on the timeline: the theme's calm secondary tone, so it reads as a different kind of time, not another item. */
+    Night,
     /** The block that is happening now. */
     BlockNow,
     /** The block the open form belongs to. */
@@ -82,6 +88,7 @@ private fun Role.look(): Look {
         Role.Warning -> Look(cs.errorContainer, cs.onErrorContainer, Elevation.Flat)
         Role.Accent -> Look(cs.primary, cs.onPrimary, Elevation.Flat)
         Role.Block -> Look(cs.surfaceContainerHigh, cs.onSurface, Elevation.Flat)
+        Role.Night -> Look(cs.secondaryContainer, cs.onSecondaryContainer, Elevation.Flat)
         Role.BlockNow -> Look(cs.primaryContainer, cs.onPrimaryContainer, Elevation.Flat)
         Role.BlockOpen -> Look(cs.primary, cs.onPrimary, Elevation.Flat)
     }
@@ -90,7 +97,7 @@ private fun Role.look(): Look {
 @Composable
 private fun Role.defaultShape(): Shape = when (this) {
     Role.Sheet -> sheetTopShape()
-    Role.Overlay, Role.Accent -> MaterialTheme.shapes.extraLarge
+    Role.Overlay, Role.Accent, Role.BlockOpen -> MaterialTheme.shapes.extraLarge   // an open block is rounder than a resting one
     else -> MaterialTheme.shapes.large
 }
 
@@ -109,8 +116,17 @@ fun AppSurface(
     val look = role.look()
     val container = settle(look.container)
     val ink = settle(look.content)
-    if (onClick != null) Surface(onClick = onClick, modifier = modifier, shape = shape, color = container, contentColor = ink, shadowElevation = look.height, content = content)
-    else Surface(modifier = modifier, shape = shape, color = container, contentColor = ink, shadowElevation = look.height, content = content)
+    if (onClick != null) {
+        // Expressive: a pressed thing squares up, and a role change (a block opening) rounds it, both as a spring.
+        val source = remember { MutableInteractionSource() }
+        val pressed by source.collectIsPressedAsState()
+        val resting = shape as? CornerBasedShape
+        val morphed = if (resting != null) settleShape(if (pressed) MaterialTheme.shapes.small else resting) else shape
+        Surface(onClick = onClick, modifier = modifier, shape = morphed, color = container, contentColor = ink, shadowElevation = look.height, interactionSource = source, content = content)
+    } else {
+        val resting = shape as? CornerBasedShape
+        Surface(modifier = modifier, shape = if (resting != null) settleShape(resting) else shape, color = container, contentColor = ink, shadowElevation = look.height, content = content)
+    }
 }
 
 /** The bar of a non-modal sheet: drag it down to close, or use its action. Same handle the modal sheets have. */
@@ -181,6 +197,19 @@ fun <T : Labeled> AppChoiceDialog(title: String, options: List<T>, selected: T, 
 @Composable
 fun AppDatePickerDialog(onDismiss: () -> Unit, confirm: @Composable () -> Unit, cancel: @Composable () -> Unit, content: @Composable () -> Unit) {
     DatePickerDialog(onDismissRequest = onDismiss, confirmButton = confirm, dismissButton = cancel, colors = DatePickerDefaults.colors(containerColor = Role.Overlay.container())) { content() }
+}
+
+/** The one decorative shape: a soft nine-sided cookie, Expressive's shape library, used once, on the tile of a first-run screen. */
+@Composable
+fun heroShape(): Shape = MaterialShapes.Cookie9Sided.toShape()
+
+/** The Expressive time picker dialog: the title sits above the dial, the two buttons are the same ones every dialog has. */
+@Composable
+fun AppTimeDialog(title: String, onDismiss: () -> Unit, confirm: @Composable () -> Unit, cancel: @Composable () -> Unit, content: @Composable () -> Unit) {
+    VibrantTimePickerDialog(onDismissRequest = onDismiss, confirmButton = confirm, dismissButton = cancel) {
+        Text(title, style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(bottom = Space.M).asHeading())
+        content()
+    }
 }
 
 // ---------------------------------------------------------------------- sheets and messages
