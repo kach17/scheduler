@@ -5,30 +5,33 @@ import sched.core.*
 
 /** Turns what the core decided into what the screen shows and says. One place, no Android, unit-checked. */
 object OutcomePresenter {
+    /** A short answer or problem: shown as the message pill, spoken as it reads. */
+    private fun note(text: String) = Presentation(Panel.None, say = text, feedback = Feedback(text))
+
     fun present(out: Outcome): Presentation = when (out) {
         is Outcome.NeedInfo -> Presentation(Panel.Ask(out), say = out.question)
         is Outcome.Proposed -> Presentation(
             Panel.Propose(out.proposal),
             say = (listOf(out.proposal.summary) + out.proposal.warnings + Texts.YES_NO_HINT).joinToString(". "),
         )
-        is Outcome.Applied -> Presentation(Panel.None, say = out.summary, undo = out)
+        is Outcome.Applied -> Presentation.saved(out, say = out.summary)
         is Outcome.Agenda -> {
             val rows = out.entries.filter { !it.done }.map { InfoRow(Fmt.time(it.range.start), it.item.title) }
-            if (rows.isEmpty()) Presentation(Panel.Notice(Texts.NOTHING_PLANNED), say = Texts.NOTHING_PLANNED)
+            if (rows.isEmpty()) note(Texts.NOTHING_PLANNED)
             else Presentation(Panel.Info(Texts.SCHEDULE, rows), say = rows.take(4).joinToString(". ") { "${it.time} ${it.text}" })
         }
         is Outcome.Pending ->
-            if (out.tasks.isEmpty()) Presentation(Panel.Notice(Texts.NO_TASKS), say = Texts.NO_TASKS)
+            if (out.tasks.isEmpty()) note(Texts.NO_TASKS)
             else Presentation(Panel.Info(Texts.TASKS, out.tasks.map { InfoRow(null, it.title) }), say = out.tasks.take(4).joinToString(". ") { it.title })
         is Outcome.Next -> {
             val line = Texts.spokenNext(StatusLine.of(out.now, out.entries), out.now)
-            Presentation(Panel.Notice(line), say = line)
+            note(line)
         }
         is Outcome.Ambiguous -> Presentation(Panel.Choose(out), say = Texts.WHICH_ONE)
-        is Outcome.NotFound -> Presentation(Panel.Notice(Texts.notFound(out.target)), say = Texts.notFound(out.target))
+        is Outcome.NotFound -> note(Texts.notFound(out.target))
         is Outcome.NoSlot -> Presentation(Panel.NoSlot(out.reason, out.canExtend), say = out.reason)
-        is Outcome.Invalid -> Presentation(Panel.Notice(out.message), say = out.message)
-        is Outcome.Unrecognized -> Presentation(Panel.Notice(Texts.NOT_UNDERSTOOD), say = Texts.NOT_UNDERSTOOD_SPOKEN)
+        is Outcome.Invalid -> note(out.message)
+        is Outcome.Unrecognized -> Presentation(Panel.None, say = Texts.NOT_UNDERSTOOD_SPOKEN, feedback = Feedback(Texts.NOT_UNDERSTOOD))
     }
 }
 

@@ -1,6 +1,8 @@
 package sched.app
 
 import android.app.Application
+import android.text.format.DateFormat
+import sched.core.Fmt
 import sched.app.data.AppDb
 import sched.app.data.RoomItemRepository
 import sched.app.platform.AndroidSetupProbe
@@ -43,6 +45,7 @@ class SchedApp : Application() {
     lateinit var graph: Graph
     override fun onCreate() {
         super.onCreate()
+        Fmt.use24Hour = { DateFormat.is24HourFormat(this) }   // times follow the phone's clock setting
         graph = Graph(this)
     }
 }

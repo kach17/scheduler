@@ -28,7 +28,6 @@ class Assistant(
     /** The silent-reminder warning shows once per session, not on every reminder. */
     private var warnedSilent = false
 
-    private var editTarget: Item? = null
     private var lastCommand: Command? = null
     private var retryExtended: (() -> Outcome)? = null
     /** The last thing created and applied, while its Undo is still on screen: a spoken correction replaces it. */
@@ -46,6 +45,10 @@ class Assistant(
         return Snapshot(pending(TimeRange(from, anchor.plusDays(horizonDays.toLong()).atStartOfDay())), service.missedTasks().size)
     }
 
+    /** The occurrence of item `id` that starts at `start`, as the widget names it. Null if it is gone, done or moved. */
+    fun occurrenceAt(id: Long, start: LocalDateTime): Occurrence? =
+        pending(TimeRange(start.minusMinutes(1), start.plusMinutes(1))).firstOrNull { it.item.id == id && it.range.start == start }
+
     /** How many things each day of this month has, for the month overlay. */
     fun monthLoad(month: YearMonth): Map<LocalDate, Int> =
         pending(TimeRange(month.atDay(1).atStartOfDay(), month.plusMonths(1).atDay(1).atStartOfDay()))
@@ -62,9 +65,9 @@ class Assistant(
         val now = clock.now()
         if (context !is Panel.Ask) correction(text, now)?.let { return it }
         val cmd = if (context is Panel.Ask) parser.answer(context.pending.command, context.pending.slot, text, now)
-                  else { editTarget = null; retryExtended = null; parser.parse(text, now) }
+                  else { retryExtended = null; parser.parse(text, now) }
         lastCommand = cmd
-        val outcome = service.handle(cmd, chosen = if (context is Panel.Ask) editTarget else null)
+        val outcome = service.handle(cmd)
         if (outcome is Outcome.Unrecognized) unrecognised.add(text)
         lastCreated = if (outcome is Outcome.Applied && cmd.isCreation()) cmd to outcome else null
         return present(outcome)
@@ -76,7 +79,7 @@ class Assistant(
         if (warnedSilent || !outcome.createdReminder()) return p
         val item = setup?.reminders()?.takeIf { !it.ok } ?: return p
         warnedSilent = true
-        return p.copy(panel = Panel.Notice(Texts.REMINDERS_SILENT, item.fix))
+        return p.copy(feedback = Feedback.fix(Texts.REMINDERS_SILENT, item.fix))
     }
 
     /** "No, Thursday": take back what was just created and create it again with the fix. */
@@ -109,10 +112,23 @@ class Assistant(
 
     fun markDone(item: Item) = present(service.handle(Command.Complete(item.title), chosen = item))
     fun delete(item: Item) = present(service.handle(Command.Cancel(item.title), chosen = item))
-    fun move(item: Item): Presentation { editTarget = item; return present(service.handle(Command.Reschedule(item.title, When()), chosen = item)) }
+
+    /** The form's starting point: an existing occurrence, or an empty slot at `start` with the usual length. */
+    fun draftFor(occ: Occurrence) = EventDraft.of(occ)
+    fun draftAt(start: LocalDateTime) = EventDraft.blank(start, service.defaultLength)
+
+    /** Save a hand edit. A repeating item keeps its first day: only the title and the time of day change. */
+    fun saveEdit(item: Item, draft: EventDraft): Presentation {
+        val day = if (item.recurrence != null) item.start!!.toLocalDate() else draft.date
+        return Presentation.saved(service.updateBasics(item, draft.title, day.atTime(draft.start), draft.end?.let { day.atTime(it) }))
+    }
+
+    /** Add by hand: it goes through the same checks as a spoken one, so a clash still asks first. */
+    fun addManual(draft: EventDraft): Presentation =
+        present(service.handle(Command.CreateAppointment(draft.title.trim(), When(draft.date, draft.start), draft.length, null)))
 
     fun saveDetails(item: Item, repeat: RepeatChoice, remind: RemindChoice): Presentation =
-        Presentation(Panel.None, undo = service.updateDetails(item, repeat.recurrence(item.start), remind.minutes))
+        Presentation.saved(service.updateDetails(item, repeat.recurrence(item.start), remind.minutes))
 
     fun missedPanel(): Panel = service.missedTasks().let { if (it.isEmpty()) Panel.None else Panel.Missed(it) }
 
@@ -124,7 +140,7 @@ class Assistant(
     fun undo(applied: Outcome.Applied) = service.undo(applied)
 
     /** The sheet was closed: drop what a follow-up would have needed. */
-    fun forget() { editTarget = null; lastCreated = null }
+    fun forget() { lastCreated = null }
 
     companion object { const val HORIZON_DAYS = 7 }
 }

@@ -3,6 +3,7 @@ package sched.app
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
         val actions = SetupActions(this, prefs,
             askMic = { askMicLater.launch(Manifest.permission.RECORD_AUDIO) },
             askNotifications = { if (Build.VERSION.SDK_INT >= 33) askNotificationsLater.launch(Manifest.permission.POST_NOTIFICATIONS) })
+        if (savedInstanceState == null) openFromWidget(intent)
         setContent {
             val look by vm.settings.collectAsState()
             SchedTheme(look.theme) {
@@ -95,6 +97,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** A widget item opens the app at that item's edit form. */
+    private fun openFromWidget(i: Intent?) {
+        val id = i?.getLongExtra(EXTRA_ITEM, -1L) ?: return
+        if (id < 0) return
+        val secs = i.getLongExtra(EXTRA_START, 0L)
+        i.removeExtra(EXTRA_ITEM)                       // a rotation must not open it again
+        vm.openFromWidget(id, java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochSecond(secs), java.time.ZoneId.systemDefault()))
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); openFromWidget(intent) }
+
+    companion object {
+        const val EXTRA_ITEM = "sched.app.ITEM"
+        const val EXTRA_START = "sched.app.START"
     }
 
     /** Counts returns to the app, so Settings re-reads the phone after the person comes back from a system page. */

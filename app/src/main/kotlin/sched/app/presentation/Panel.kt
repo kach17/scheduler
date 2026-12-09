@@ -9,6 +9,9 @@ import java.time.LocalDateTime
 
 /** What the single sheet on the Now screen shows. At most one at a time. Pure data: no Android here. */
 sealed interface Panel {
+    /** Typing and the forms take the whole bottom, so the mic toolbar steps aside. */
+    val hidesToolbar: Boolean get() = this is Typing || this is Edit || this is New
+
     data object None : Panel
     data object Typing : Panel
     data class Ask(val pending: Outcome.NeedInfo) : Panel
@@ -16,9 +19,9 @@ sealed interface Panel {
     data class Choose(val ambiguous: Outcome.Ambiguous) : Panel
     data class Info(val title: String, val rows: List<InfoRow>) : Panel
     data class NoSlot(val reason: String, val canExtend: Boolean) : Panel
-    /** A short message; `fix` adds a Set up button that does that step. */
-    data class Notice(val text: String, val fix: SetupFix? = null) : Panel
     data class Edit(val occ: Occurrence) : Panel
+    /** The same form, empty, for a slot the person tapped. */
+    data class New(val start: LocalDateTime) : Panel
     data class EditMore(val occ: Occurrence) : Panel
     data class Missed(val items: List<Item>) : Panel
     data class MissedOne(val item: Item) : Panel
@@ -27,8 +30,13 @@ sealed interface Panel {
 /** One line of an information sheet: an optional time and the text. */
 data class InfoRow(val time: String?, val text: String)
 
-/** The result of one user action: what to show, what to say aloud (only after a spoken command), what can be undone. */
-data class Presentation(val panel: Panel, val say: String? = null, val undo: Outcome.Applied? = null)
+/** The result of one user action: the sheet to show, what to say aloud (only after a spoken command), and the short message. */
+data class Presentation(val panel: Panel, val say: String? = null, val feedback: Feedback? = null, val undo: Outcome.Applied? = null) {
+    companion object {
+        /** Something was changed: the message offers Undo. */
+        fun saved(applied: Outcome.Applied, say: String? = null) = Presentation(Panel.None, say, Feedback.undoable(applied), applied)
+    }
+}
 
 /** Everything the Now screen draws. */
 data class UiState(
@@ -38,7 +46,8 @@ data class UiState(
     /** First day on the timeline. Today unless the person jumped to another day. */
     val anchor: LocalDate = LocalDate.now(),
     val panel: Panel = Panel.None,
-    val undo: Outcome.Applied? = null,
+    /** The message pill above the toolbar, if one is showing. */
+    val feedback: Feedback? = null,
     /** True only while the mic is held. */
     val listening: Boolean = false,
     /** Words recognised so far while the mic is held. */

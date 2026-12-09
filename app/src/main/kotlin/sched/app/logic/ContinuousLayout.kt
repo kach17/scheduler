@@ -10,6 +10,8 @@ import java.time.LocalTime
 data class DayHeader(val topDp: Float, val date: LocalDate, val title: String)
 data class HourMark(val topDp: Float, val label: String)
 data class PlacedBlock(val occ: Occurrence, val topDp: Float, val heightDp: Float, val lane: Int)
+/** One day's visible stretch of the timeline, so a tap can be turned back into a time. */
+data class DayBody(val date: LocalDate, val topDp: Float, val startMin: Int, val endMin: Int)
 data class NightBand(val topDp: Float, val heightDp: Float)
 data class Continuous(
     val headers: List<DayHeader>,
@@ -18,6 +20,7 @@ data class Continuous(
     val nights: List<NightBand>,
     val totalDp: Float,
     val nowDp: Float,
+    val bodies: List<DayBody> = emptyList(),
 )
 
 /**
@@ -47,7 +50,7 @@ object ContinuousLayout {
         val nowMin = now.hour * 60 + now.minute
 
         val headers = ArrayList<DayHeader>(); val hours = ArrayList<HourMark>()
-        val blocks = ArrayList<PlacedBlock>(); val nights = ArrayList<NightBand>()
+        val blocks = ArrayList<PlacedBlock>(); val nights = ArrayList<NightBand>(); val bodies = ArrayList<DayBody>()
         var y = 0f; var nowDp = 0f
 
         for (i in 0 until days) {
@@ -58,6 +61,7 @@ object ContinuousLayout {
             if (date == today) startMin = minOf(maxOf(wakeMin, (nowMin - 45) / 15 * 15), sleepMin - 60)
             val bodyTop = y
             val bodyH = (sleepMin - startMin) * DP_PER_MIN
+            bodies.add(DayBody(date, bodyTop, startMin, sleepMin))
 
             var h = (startMin + 59) / 60 * 60
             while (h <= sleepMin) { hours.add(HourMark(bodyTop + (h - startMin) * DP_PER_MIN, Fmt.time(LocalTime.of(h / 60, 0)))); h += 60 }
@@ -82,7 +86,31 @@ object ContinuousLayout {
             y = bodyTop + bodyH
             if (i < days - 1) { nights.add(NightBand(y, NIGHT_DP)); y += NIGHT_DP }
         }
-        return Continuous(headers, hours, blocks, nights, y + BOTTOM_PAD_DP, nowDp)
+        return Continuous(headers, hours, blocks, nights, y + BOTTOM_PAD_DP, nowDp, bodies)
+    }
+
+    /** Taps land on a quarter hour. */
+    const val SNAP_MIN = 15
+
+    /** The time under a tap at this height, rounded down to a quarter hour; null outside the waking hours or in the past. */
+    fun timeAt(c: Continuous, yDp: Float, now: LocalDateTime): LocalDateTime? {
+        val b = c.bodies.firstOrNull { yDp >= it.topDp && yDp < it.topDp + (it.endMin - it.startMin) * DP_PER_MIN } ?: return null
+        val min = b.startMin + ((yDp - b.topDp) / DP_PER_MIN).toInt() / SNAP_MIN * SNAP_MIN
+        val tapped = b.date.atStartOfDay().plusMinutes(min.toLong())
+        val sinceMidnight = now.hour * 60 + now.minute
+        val nextQuarter = now.toLocalDate().atStartOfDay().plusMinutes(((sinceMidnight + SNAP_MIN - 1) / SNAP_MIN * SNAP_MIN).toLong())
+        return when {
+            !tapped.isBefore(nextQuarter) -> tapped
+            tapped.plusMinutes(SNAP_MIN.toLong()).isAfter(now) -> nextQuarter      // the quarter hour we are inside: start at the next one
+            else -> null
+        }
+    }
+
+    /** Where a moment sits on the timeline, or null when it falls in a sleeping stretch or off the window. */
+    fun topOf(c: Continuous, at: LocalDateTime): Float? {
+        val b = c.bodies.firstOrNull { it.date == at.toLocalDate() } ?: return null
+        val min = at.hour * 60 + at.minute
+        return if (min < b.startMin || min >= b.endMin) null else b.topDp + (min - b.startMin) * DP_PER_MIN
     }
 
     /** Which day heading applies at this scroll offset. */

@@ -92,6 +92,7 @@ class CaptureSession(
             p.panel is Panel.Ask || p.panel is Panel.Propose ->
                 if (++questions > MAX_QUESTIONS) say(Texts.CAPTURE_DROPPED)
                 else { context = p.panel; listen(p.say) }
+            p.feedback != null -> say(p.feedback.text, aloud = p.say != null)
             p.panel is Panel.None -> close()
             else -> say(p.say ?: Texts.CAPTURE_DROPPED, aloud = p.say != null)
         }

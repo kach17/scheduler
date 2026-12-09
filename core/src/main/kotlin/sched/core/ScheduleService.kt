@@ -99,6 +99,19 @@ class ScheduleService(
     }
 
     /** Repeat and reminder lead time from the edit sheet. Undoable like everything else. `remindMinutes` null = no reminder. */
+    /** What a new appointment lasts when nobody says. */
+    val defaultLength: Duration get() = settings.defaultAppointment
+
+    /** A hand edit: the title and time exactly as typed. A reminder stays a point in time. */
+    fun updateBasics(item: Item, title: String, start: LocalDateTime, end: LocalDateTime?): Outcome.Applied {
+        val after = item.copy(
+            title = title.trim().ifBlank { item.title }, start = start,
+            end = if (item.kind == Kind.REMINDER) (if (item.end != null) start else null) else end ?: start,
+            modified = clock.now(),
+        )
+        return commit(Proposal("Updated ${after.title}", listOf(Change(item, after)), false))
+    }
+
     fun updateDetails(item: Item, recurrence: Recurrence?, remindMinutes: Int?): Outcome.Applied {
         val after = item.copy(
             recurrence = recurrence,

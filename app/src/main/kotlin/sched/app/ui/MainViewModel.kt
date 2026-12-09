@@ -18,6 +18,7 @@ import sched.app.platform.Speaker
 import sched.app.platform.SpeechListener
 import sched.app.presentation.*
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 import sched.core.*
 import java.time.LocalTime
@@ -82,13 +83,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun holdEnd() {
-        when (hold.release()) {
+    /** Returns what the release meant, so the screen can confirm a real send and stay quiet for a tap. */
+    fun holdEnd(): HoldToTalk.Release {
+        val release = hold.release()
+        when (release) {
             HoldToTalk.Release.NOT_HELD -> {}
             HoldToTalk.Release.TOO_SHORT -> { speech.stop(); _state.update { it.copy(listening = false, heard = "") }; showNotice(Texts.HOLD_HINT) }
             HoldToTalk.Release.SEND -> speech.finish()
         }
+        return release
     }
+
+    /** The finger slid away: stop listening and throw the words away. */
+    fun holdCancel() { hold.cancel(); speech.stop(); _state.update { it.copy(listening = false, heard = "") } }
 
     // ------------------------------------------------------------------ commands
 
@@ -104,8 +111,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun undo() {
-        val u = _state.value.undo ?: return
-        _state.update { it.copy(undo = null) }
+        val u = (_state.value.feedback?.action as? FeedbackAction.Undo)?.applied ?: return
+        _state.update { it.copy(feedback = null) }
         viewModelScope.launch(Dispatchers.IO) { assistant.undo(u); refresh() }
     }
 
@@ -115,7 +122,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openEditMore(occ: Occurrence) = setPanel(Panel.EditMore(occ))
     fun editDone(item: Item) = run { assistant.markDone(item) }
     fun editDelete(item: Item) = run { assistant.delete(item) }
-    fun editMove(item: Item) = run { assistant.move(item) }
+    fun openNew(start: LocalDateTime) = setPanel(Panel.New(start))
+
+    /** The widget was tapped on an item: show today's window and open that item's form. */
+    fun openFromWidget(id: Long, start: LocalDateTime) {
+        showToday()
+        viewModelScope.launch { withContext(Dispatchers.IO) { assistant.occurrenceAt(id, start) }?.let(::openEdit) }
+    }
+    fun draftFor(occ: Occurrence) = assistant.draftFor(occ)
+    fun draftAt(start: LocalDateTime) = assistant.draftAt(start)
+    fun saveEdit(item: Item, draft: EventDraft) = run { assistant.saveEdit(item, draft) }
+    fun addNew(draft: EventDraft) = run { assistant.addManual(draft) }
     fun saveDetails(item: Item, repeat: RepeatChoice, remind: RemindChoice) = run { assistant.saveDetails(item, repeat, remind) }
 
     fun openMissed() { viewModelScope.launch(Dispatchers.IO) { setPanel(assistant.missedPanel()) } }
@@ -155,7 +172,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _import.value = null
         viewModelScope.launch {
             val applied = withContext(Dispatchers.IO) { calendarImport.add(p) } ?: return@launch
-            _state.update { it.copy(undo = applied) }
+            showFeedback(Feedback.undoable(applied))
             refresh()
         }
     }
@@ -163,7 +180,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ plumbing
 
     private fun setPanel(p: Panel) = _state.update { it.copy(panel = p) }
-    private fun showNotice(text: String, fix: SetupFix? = null) = setPanel(Panel.Notice(text, fix))
+    private fun showNotice(text: String, fix: SetupFix? = null) = showFeedback(Feedback.fix(text, fix))
+
+    /** One message at a time; it leaves on its own, unless a newer one has replaced it by then. */
+    private fun showFeedback(f: Feedback) {
+        _state.update { it.copy(feedback = f) }
+        viewModelScope.launch { delay(f.lastsMs); _state.update { s -> if (s.feedback === f) s.copy(feedback = null) else s } }
+    }
+
+    fun dismissFeedback() = _state.update { it.copy(feedback = null) }
 
     /** Runs one assistant action off the main thread, shows the result, speaks it only if it came from voice. */
     private fun run(viaVoice: Boolean = false, block: () -> Presentation?) {
@@ -175,13 +200,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun apply(p: Presentation, viaVoice: Boolean) {
-        _state.update { it.copy(panel = p.panel, listening = false, heard = "", undo = p.undo ?: it.undo) }
-        p.undo?.let { u -> viewModelScope.launch { delay(UNDO_MS); _state.update { s -> if (s.undo === u) s.copy(undo = null) else s } } }
+        _state.update { it.copy(panel = p.panel, listening = false, heard = "") }
+        p.feedback?.let(::showFeedback)
         // Spoken replies only after spoken commands, and only if not muted. No offline voice = stay silent; the sheet shows it all.
         if (viaVoice && settingsModel.speakReplies) p.say?.let { speaker.speak(it) }
     }
 
     override fun onCleared() { speech.stop(); speaker.shutdown() }
 
-    private companion object { const val UNDO_MS = 8000L }
 }

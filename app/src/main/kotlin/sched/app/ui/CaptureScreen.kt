@@ -21,6 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import sched.app.presentation.CaptureState
+import sched.app.presentation.Feedback
+import sched.app.presentation.FeedbackAction
 import sched.app.presentation.Texts
 
 /**
@@ -37,36 +39,38 @@ fun CaptureScreen(
     onOutside: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val message: Feedback? = when (state) {
+        is CaptureState.Saved -> Feedback(state.line, state.undo?.let { FeedbackAction.Undo(it) })
+        is CaptureState.Said -> Feedback(state.text)
+        else -> null
+    }
     val leading: (@Composable RowScope.() -> Unit)? = if (state is CaptureState.Listening) {
         { AppIconButton(onClick = onKeyboard, modifier = Modifier.semantics { contentDescription = Texts.TYPE }) { KeyboardGlyph(cs.onPrimaryContainer) } }
     } else null
-    val trailing: (@Composable RowScope.() -> Unit)? = when {
-        state is CaptureState.Listening -> { { LoadingIndicator(modifier = Modifier.size(44.dp).padding(end = 10.dp), color = cs.primary) } }
-        state is CaptureState.Saved && state.undo != null -> { { AppTextButton(onClick = onUndo) { Text(Texts.UNDO) } } }
-        else -> null
-    }
+    val trailing: (@Composable RowScope.() -> Unit)? =
+        if (state is CaptureState.Listening) { { LoadingIndicator(modifier = Modifier.size(44.dp).padding(end = 10.dp), color = cs.primary) } } else null
     Box(
         Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onOutside),
     ) {
+        val spot = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(start = 16.dp, end = 16.dp, bottom = 28.dp).fillMaxWidth()
+        if (message != null) {
+            // Saved or answered: the same message pill the app shows, where the bar was.
+            FeedbackPill(message, onAction = onUndo, modifier = spot)
+            return@Box
+        }
         HorizontalFloatingToolbar(
             expanded = true,
             colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
             leadingContent = leading,
             trailingContent = trailing,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 28.dp).fillMaxWidth()
+            modifier = spot
                 // Taps on the bar itself are the bar's, not a dismiss: the scrim behind only reacts above it.
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
         ) {
             when (state) {
                 is CaptureState.Typing -> TypedField(state.note, onTyped)
                 else -> {
-                    val (text, quiet) = when (state) {
-                        is CaptureState.Listening -> (state.heard.ifBlank { state.prompt ?: Texts.LISTENING }) to state.heard.isBlank()
-                        is CaptureState.Saved -> state.line to false
-                        is CaptureState.Said -> state.text to false
-                        else -> "" to false
-                    }
+                    val (text, quiet) = (state as? CaptureState.Listening)?.let { (it.heard.ifBlank { it.prompt ?: Texts.LISTENING }) to it.heard.isBlank() } ?: ("" to false)
                     Text(
                         text,
                         style = MaterialTheme.typography.bodyLarge,

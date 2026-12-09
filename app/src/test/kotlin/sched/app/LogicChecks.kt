@@ -46,10 +46,37 @@ fun main() {
         eq(p.say, "Call at 11:00")
         eq(OutcomePresenter.present(Outcome.Next(NOW, emptyList())).say, "Nothing planned.")
     }
-    check("widget text: running, next, nothing, absolute times") {
-        eq(Texts.widget(NowStatus.Running(Duration.ofMinutes(60), "Write report"), NOW), Texts.WidgetText("Now · until 10:00", "Write report"))
-        eq(Texts.widget(NowStatus.Upcoming(Duration.ofHours(6), "Dentist"), NOW), Texts.WidgetText("Next", "Dentist 15:00"))
-        eq(Texts.widget(NowStatus.Clear, NOW), Texts.WidgetText("Today", "Nothing planned"))
+    check("widget: labels say now, a time, or the day") {
+        fun at(day: Long, h: Int, m: Int, len: Long, title: String = "x") = NOW.toLocalDate().plusDays(day).atTime(h, m).let { st ->
+            Occurrence(Item(id = day * 100 + h, kind = Kind.APPOINTMENT, title = title, start = st, end = st.plusMinutes(len)), TimeRange(st, st.plusMinutes(len)), st.toLocalDate(), false) }
+        eq(Texts.widgetLabel(at(0, 8, 30, 60), NOW), "Now · until 09:30")
+        eq(Texts.widgetLabel(at(0, 15, 0, 60), NOW), "15:00")
+        eq(Texts.widgetLabel(at(1, 9, 0, 30), NOW), "Tomorrow 09:00")
+        eq(Texts.widgetLabel(at(0, 9, 0, 0), NOW), "Now")
+    }
+    check("widget: as many items as fit, none invented, proportional, the last beside the mic") {
+        fun at(day: Long, h: Int, m: Int, len: Long, title: String) = NOW.toLocalDate().plusDays(day).atTime(h, m).let { st ->
+            Occurrence(Item(id = day * 100 + h, kind = Kind.APPOINTMENT, title = title, start = st, end = st.plusMinutes(len)), TimeRange(st, st.plusMinutes(len)), st.toLocalDate(), false) }
+        val all = listOf(at(0, 9, 30, 45, "Dentist"), at(0, 11, 0, 60, "Gym"), at(0, 15, 0, 15, "Call"), at(1, 9, 0, 30, "Standup"), at(1, 11, 0, 30, "Review"))
+        fun titles(h: Float) = WidgetLayout.build(NOW, all, h).map { it.title }
+        eq(titles(72f), listOf("Dentist"))                                         // one row: just the next item, beside the mic
+        eq(titles(152f), listOf("Dentist", "Gym"))
+        eq(titles(232f), listOf("Dentist", "Gym", "Call"))
+        eq(titles(392f), listOf("Dentist", "Gym", "Call", "Standup", "Review"))   // runs into tomorrow
+        eq(titles(800f), listOf("Dentist", "Gym", "Call", "Standup", "Review"))   // never padded
+        val b = WidgetLayout.build(NOW, all, 312f)
+        check2(b.last().footer && b.last().heightDp == WidgetLayout.MIC && b.dropLast(1).none { it.footer }, "only the last block is beside the mic")
+        check2(b.first().current && b.drop(1).none { it.current }, "only the first is highlighted")
+        val above = b.dropLast(1)
+        check2(above.all { it.heightDp >= WidgetLayout.MIN - 0.01f }, "never shorter than a line")
+        val total = 2 * WidgetLayout.PAD + b.sumOf { it.heightDp.toDouble() } + WidgetLayout.GAP * (b.size - 1)
+        check2(Math.abs(total - 312.0) < 0.5, "fills the height exactly, got $total")
+        val prop = WidgetLayout.build(NOW, listOf(at(0, 9, 30, 120, "Long"), at(0, 12, 0, 15, "Short"), at(0, 13, 0, 15, "Last")), 232f)
+        check2(prop[0].heightDp > prop[1].heightDp, "a longer item is a taller block")
+        val none = WidgetLayout.build(NOW, emptyList(), 232f)
+        eq(none.map { it.title }, listOf("Nothing planned")); check2(none.single().footer, "empty: one block beside the mic")
+        val past = WidgetLayout.build(NOW, listOf(at(0, 7, 0, 30, "Earlier")), 152f)
+        eq(past.map { it.title }, listOf("Nothing planned"))                       // finished items are not shown
     }
     check("countdown: next soon, far off, running, now") {
         eq(Texts.countdown(NowStatus.Upcoming(Duration.ofMinutes(25), "A")), "in 25 min")
@@ -87,6 +114,28 @@ fun main() {
         eq(MonthGrid.weekdays(DayOfWeek.SUNDAY).first(), DayOfWeek.SUNDAY)
     }
     check("chip: says Now on today, Today from another day") { eq(Texts.backChip(true), "Now"); eq(Texts.backChip(false), "Today") }
+    check("draft: from an occurrence, push an end past the start, spot changes") {
+        val a = occ("Dentist", 17, 45, 18, 30)
+        val d = EventDraft.of(a)
+        eq(d.title, "Dentist"); eq(d.timeText, "17:45 – 18:30"); eq(d.length, Duration.ofMinutes(45))
+        val moved = d.withTimes(LocalTime.of(18, 0), LocalTime.of(17, 0))
+        eq(moved.end, LocalTime.of(18, 15)); check2(moved != d, "a changed time is a change"); eq(d.withTimes(d.start, d.end), d)
+        eq(d.withTimes(LocalTime.of(23, 55), LocalTime.of(23, 0)).end, LocalTime.of(23, 59))
+        eq(EventDraft.blank(NOW.toLocalDate().atTime(19, 0), Duration.ofMinutes(60)).timeText, "19:00 – 20:00")
+        eq(EventDraft.blank(NOW.toLocalDate().atTime(23, 30), Duration.ofMinutes(60)).end, LocalTime.of(23, 59))
+        check2(!EventDraft.blank(NOW, Duration.ofMinutes(30)).canSave, "an empty title cannot be added"); check2(d.canSave, "a titled one can")
+    }
+    check("slot: a tap becomes a quarter hour inside the waking hours, never the past") {
+        val c = ContinuousLayout.build(NOW, emptyList(), 2, LocalTime.of(7, 0), LocalTime.of(23, 0))
+        val body = c.bodies[1]
+        eq(ContinuousLayout.timeAt(c, body.topDp + 61 * ContinuousLayout.DP_PER_MIN, NOW), body.date.atTime(8, 0), )
+        eq(ContinuousLayout.timeAt(c, 5f, NOW), null)                                    // the day heading, not a slot
+        val nine = c.bodies[0].topDp + (9 * 60 - c.bodies[0].startMin) * ContinuousLayout.DP_PER_MIN
+        check2(ContinuousLayout.timeAt(c, nine, NOW.withHour(14).withMinute(20)) == null, "earlier today is not a slot")
+        eq(ContinuousLayout.timeAt(c, ContinuousLayout.topOf(c, NOW.toLocalDate().atTime(14, 15))!! + 1f, NOW.withHour(14).withMinute(20)), NOW.toLocalDate().atTime(14, 30))
+        eq(ContinuousLayout.topOf(c, body.date.atTime(3, 0)), null)                       // asleep
+        eq(ContinuousLayout.topOf(c, body.date.atTime(8, 0)), body.topDp + (8 * 60 - body.startMin) * ContinuousLayout.DP_PER_MIN)
+    }
     check("status: nothing planned") { eq(StatusLine.of(NOW, emptyList()), NowStatus.Clear) }
     check("status: next in 10 min") { eq(StatusLine.of(NOW, listOf(occ("Call mom", 9, 10, 9, 40))), NowStatus.Upcoming(Duration.ofMinutes(10), "Call mom")) }
     check("status: during an event") { eq(StatusLine.of(NOW, listOf(occ("Write", 8, 30, 9, 50))), NowStatus.Running(Duration.ofMinutes(50), "Write")) }
@@ -284,18 +333,38 @@ END:VCALENDAR"""
         val (_, svc, _) = env()
         val a = Assistant(svc, Parser(), FixedClock(NOW), setup = SetupCheck(Phone(notifications = false)))
         val first = a.submit("remind me to call mom tomorrow at 4pm", Panel.None)!!
-        val n = first.panel as Panel.Notice
-        eq(n.fix, SetupFix.ASK_NOTIFICATIONS)
+        eq((first.feedback!!.action as FeedbackAction.Fix).fix, SetupFix.ASK_NOTIFICATIONS)
         check2(first.undo != null, "still undoable")
         val second = a.submit("remind me to call dad tomorrow at 5pm", Panel.None)!!
-        check2(second.panel !is Panel.Notice, "not again")
+        check2(second.feedback?.action !is FeedbackAction.Fix, "not again")
+    }
+    check("feedback: a change offers Undo, a problem is a plain message, a fix is the longer one") {
+        val (_, svc, _) = env()
+        val a = Assistant(svc, Parser(), FixedClock(NOW))
+        val saved = a.submit("dentist appointment tomorrow at 3pm", Panel.None)!!
+        check2(saved.feedback?.action is FeedbackAction.Undo && saved.undo != null && saved.panel == Panel.None, "undo offered, no sheet")
+        val lost = a.submit("cancel the zzz thing", Panel.None)!!
+        check2(lost.feedback != null && lost.feedback!!.action == null && lost.panel == Panel.None, "plain message, no sheet")
+        eq(lost.feedback!!.lastsMs, Feedback.PLAIN_MS)
+        eq(Feedback.fix("x", SetupFix.ASK_NOTIFICATIONS).lastsMs, Feedback.WITH_ACTION_MS)
+        eq(Feedback.fix("x", null).action, null)
+        eq(Feedback("x", FeedbackAction.Fix(SetupFix.ASK_NOTIFICATIONS)).actionLabel, Texts.SET_UP)
+        eq(Feedback("x").actionLabel, null)
+    }
+    check("widget tap: the item opens by id and start; a moved or gone one does not") {
+        val (_, svc, a) = env()
+        a.submit("dentist appointment tomorrow at 3pm", Panel.None)
+        val o = a.snapshot().entries.first()
+        eq(a.occurrenceAt(o.item.id, o.range.start)?.item?.id, o.item.id)
+        eq(a.occurrenceAt(o.item.id, o.range.start.plusHours(1)), null)
+        eq(a.occurrenceAt(o.item.id + 99, o.range.start), null)
     }
     check("setup: no warning when reminders can sound, or when a task (not a reminder) is made") {
         val (_, svc, _) = env()
         val ok = Assistant(svc, Parser(), FixedClock(NOW), setup = SetupCheck(Phone()))
-        check2(ok.submit("remind me to call mom tomorrow at 4pm", Panel.None)!!.panel !is Panel.Notice, "ok phone")
+        check2(ok.submit("remind me to call mom tomorrow at 4pm", Panel.None)!!.feedback?.action !is FeedbackAction.Fix, "ok phone")
         val off = Assistant(svc, Parser(), FixedClock(NOW), setup = SetupCheck(Phone(notifications = false)))
-        check2(off.submit("buy milk tomorrow", Panel.None)!!.panel !is Panel.Notice, "task")
+        check2(off.submit("buy milk tomorrow", Panel.None)!!.feedback?.action !is FeedbackAction.Fix, "task")
     }
     check("ui: no screen uses a raw Material button, so every button has the same press states") {
         val dir = listOf("app/src/main/kotlin/sched/app/ui", "src/main/kotlin/sched/app/ui").map(::File).first { it.isDirectory }
@@ -374,9 +443,9 @@ END:VCALENDAR"""
         eq((a.missedPanel() as Panel.Missed).items.map { it.title }, listOf("Forgot"))
     }
     check("presenter: nothing planned and not understood are plain notices") {
-        eq(OutcomePresenter.present(Outcome.Agenda(TimeRange(NOW, NOW.plusDays(1)), emptyList())).panel, Panel.Notice(Texts.NOTHING_PLANNED))
+        eq(OutcomePresenter.present(Outcome.Agenda(TimeRange(NOW, NOW.plusDays(1)), emptyList())).feedback, Feedback(Texts.NOTHING_PLANNED))
         eq(OutcomePresenter.present(Outcome.Unrecognized("blah")).say, Texts.NOT_UNDERSTOOD_SPOKEN)
-        eq(OutcomePresenter.present(Outcome.NotFound("x")).panel, Panel.Notice("I couldn't find \"x\"."))
+        eq(OutcomePresenter.present(Outcome.NotFound("x")).feedback, Feedback("I couldn't find \"x\"."))
     }
     // ---- capture from the widget: one sentence, saved by itself
     class FakeSpeech(var ok: Boolean = true) : SpeechInput {
@@ -484,6 +553,21 @@ END:VCALENDAR"""
         val snap = a.snapshot(day); check2(snap.entries.any { it.range.start.toLocalDate() == day }, "anchored window holds that day")
         check2(a.snapshot(NOW.toLocalDate()).entries.none { it.range.start.toLocalDate().isBefore(NOW.toLocalDate()) }, "today window has no earlier days")
         check2(a.monthLoad(java.time.YearMonth.from(day)).values.sum() >= 1, "month load sees it")
+    }
+
+    check("edit: a hand edit changes title and time; adding by hand creates it") {
+        val (repo, svc, a) = env()
+        val day = NOW.toLocalDate().plusDays(2)
+        a.submit("dentist ${day.dayOfWeek.name.lowercase()} at 15:00", Panel.None)
+        val before = a.snapshot(day).entries.first { it.range.start.toLocalDate() == day }
+        val draft = a.draftFor(before).withTitle("Check-up").withTimes(LocalTime.of(16, 0), LocalTime.of(16, 45))
+        a.saveEdit(before.item, draft)
+        val after = a.snapshot(day).entries.first { it.item.id == before.item.id }
+        eq(after.item.title, "Check-up"); eq(after.range.start, day.atTime(16, 0)); eq(after.range.end, day.atTime(16, 45))
+        a.addManual(a.draftAt(day.atTime(18, 0)).withTitle("Gym"))
+        check2(a.snapshot(day).entries.any { it.item.title == "Gym" && it.range.start == day.atTime(18, 0) }, "added by hand")
+        a.addManual(a.draftAt(day.atTime(16, 15)).withTitle("Clash"))
+        check2(a.snapshot(day).entries.none { it.item.title == "Clash" }, "a clash is proposed, not silently added")
     }
 
     if (failures > 0) { println("\n$failures check(s) failed"); exitProcess(1) } else println("\nall app-logic checks passed")

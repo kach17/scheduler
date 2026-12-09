@@ -1,7 +1,10 @@
 package sched.app.presentation
 
 import sched.core.Fmt
+import sched.app.logic.ContinuousLayout
 import sched.app.logic.NowStatus
+import sched.app.logic.StatusLine
+import sched.core.Occurrence
 import java.time.Duration
 import java.time.LocalDateTime
 
@@ -14,6 +17,7 @@ object Texts {
     const val VOICE_FAILED = "Voice isn't working right now. You can type instead."
     const val HOLD_HINT = "Hold the mic, say it, then let go."
     const val NOTHING_PLANNED = "Nothing planned."
+    const val EMPTY_HINT = "Hold the mic and say what is coming up, or tap a time."
     const val NO_TASKS = "No tasks waiting."
     const val SCHEDULE = "Schedule"
     const val TASKS = "Tasks"
@@ -30,11 +34,12 @@ object Texts {
     const val CONFIRM = "Confirm"
     const val NOT_NOW = "Not now"
     const val CLOSE = "Close"
+    const val SEND = "Send"
+    const val MARK_DONE = "Mark done"
     const val OK = "OK"
     const val LOOK_FURTHER = "Look further"
     const val NO_SLOT_TITLE = "No free time found"
     const val DONE = "Done"
-    const val MOVE = "Move"
     const val MORE_OPTIONS = "More options"
     const val SAVE = "Save"
     const val DELETE = "Delete"
@@ -51,12 +56,19 @@ object Texts {
     const val TYPE = "Type"
     const val TALK = "Hold to talk"
     const val TOMORROW = "Tomorrow"
-    const val RELEASE_TO_SEND = "Release to send"
+    const val RELEASE_TO_SEND = "Release to send · slide away to cancel"
     const val HEARING = "…"
     const val LISTENING = "Listening…"
     const val TYPE_IT = "Type it"
     const val CAPTURE_DROPPED = "Didn't catch that. Nothing saved."
     const val UNDO = "Undo"
+    const val TITLE_FIELD = "Title"
+    const val DATE_ROW = "Date"
+    const val TIME_ROW = "Time"
+    const val ADD = "Add"
+    const val NEW_EVENT = "New"
+    const val START_TIME = "Starts"
+    const val END_TIME = "Ends"
     const val NOW = "Now"
     const val TODAY = "Today"
     const val PREVIOUS_MONTH = "Previous month"
@@ -161,15 +173,16 @@ object Texts {
         is NowStatus.Upcoming -> if (s.until.isZero) "${s.title} now" else "${s.title} at ${Fmt.time(now.plus(s.until))}"
     }
 
-    /** What the home-screen widget shows: a small label and one line. Absolute times, because it cannot refresh every minute. */
-    data class WidgetText(val label: String, val line: String)
+    // ---- home-screen widget. Absolute times, because it cannot refresh every minute.
+    const val WIDGET_TODAY = "Today"
+    const val NOTHING_PLANNED_SHORT = "Nothing planned"
 
-    fun widget(s: NowStatus, now: LocalDateTime): WidgetText = when (s) {
-        NowStatus.Clear -> WidgetText("Today", NOTHING_PLANNED.trimEnd('.'))
-        is NowStatus.Running -> WidgetText("Now · until ${Fmt.time(now.plus(s.left))}", s.title)
-        is NowStatus.Upcoming ->
-            if (s.until.isZero) WidgetText("Now", s.title)
-            else WidgetText("Next", "${s.title} ${Fmt.time(now.plus(s.until))}")
+    /** The small line above an item's title: "Now · until 10:00", "15:00", "Tomorrow 09:00", "Thu 10:00". */
+    fun widgetLabel(o: Occurrence, now: LocalDateTime): String = when {
+        StatusLine.isRunning(o, now) -> "Now · until ${Fmt.time(o.range.end)}"
+        !o.range.start.isAfter(now) -> "Now"
+        o.range.start.toLocalDate() == now.toLocalDate() -> Fmt.time(o.range.start)
+        else -> "${ContinuousLayout.title(o.range.start.toLocalDate(), now.toLocalDate())} ${Fmt.time(o.range.start)}"
     }
 
     /** "45 min", "2 h", "1 h 20 min". */

@@ -4,6 +4,7 @@ package sched.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -14,9 +15,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import sched.app.presentation.Feedback
 import sched.app.presentation.Labeled
 
 /** Shared pieces. Every control takes its corners and colours from the theme, never from a number. */
@@ -91,21 +96,23 @@ fun ActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     destructive: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val m = modifier.heightIn(min = 56.dp)
     val shapes = ButtonDefaults.shapes()
     when {
-        primary -> Button(onClick = onClick, modifier = m, shapes = shapes) { Text(label, maxLines = 1) }
+        primary -> Button(onClick = onClick, modifier = m, enabled = enabled, shapes = shapes) { Text(label, maxLines = 1) }
         destructive -> FilledTonalButton(
             onClick = onClick,
             modifier = m,
+            enabled = enabled,
             shapes = shapes,
             colors = ButtonDefaults.filledTonalButtonColors(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
             ),
         ) { Text(label, maxLines = 1) }
-        else -> FilledTonalButton(onClick = onClick, modifier = m, shapes = shapes) { Text(label, maxLines = 1) }
+        else -> FilledTonalButton(onClick = onClick, modifier = m, enabled = enabled, shapes = shapes) { Text(label, maxLines = 1) }
     }
 }
 
@@ -173,7 +180,7 @@ fun sheetTopShape(): Shape {
 fun SheetBody(bottom: Dp = 24.dp, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
     Column(modifier.padding(start = 24.dp, end = 24.dp, bottom = bottom), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 
-/** Shared modal bottom sheet so Edit, EditMore, Gap and Import match Capture sheets identically. */
+/** Shared modal bottom sheet so EditMore and Import match Capture sheets identically. */
 @Composable
 fun ModalSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
@@ -187,13 +194,14 @@ fun ModalSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
 }
 
 /** A row of action buttons sized by weight, with a gap above it. */
-data class Act(val label: String, val onClick: () -> Unit, val weight: Float = 1f, val primary: Boolean = false, val destructive: Boolean = false)
+data class Act(val label: String, val onClick: () -> Unit, val weight: Float = 1f, val primary: Boolean = false, val destructive: Boolean = false, val enabled: Boolean = true)
 
 @Composable
 fun ActionRow(vararg acts: Act, modifier: Modifier = Modifier) {
     Spacer(Modifier.height(8.dp))
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        acts.forEach { ActionButton(it.label, it.primary, it.onClick, Modifier.weight(it.weight), destructive = it.destructive) }
+        // The main action always sits on the right, where Android people look for it.
+        acts.sortedBy { it.primary }.forEach { ActionButton(it.label, it.primary, it.onClick, Modifier.weight(it.weight), destructive = it.destructive, enabled = it.enabled) }
     }
 }
 
@@ -216,5 +224,24 @@ fun <T> SegmentedList(items: List<T>, row: @Composable (item: T, first: Boolean,
     }
 
 /** The quiet value that sits at the end of a row: a time, a length, a current setting. */
-@Composable fun TrailingText(t: String) =
-    Text(t, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+@Composable fun TrailingText(t: String, changed: Boolean = false) =
+    Text(t, style = MaterialTheme.typography.labelLarge, color = if (changed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = if (changed) FontWeight.Medium else null)
+
+/**
+ * The one short message, in the app and in the capture bar: the toolbar's own colours and pill shape, a line of text
+ * (two at most) and, when the message has one, a single button. It never needs dismissing by hand.
+ */
+@Composable
+fun FeedbackPill(feedback: Feedback, onAction: () -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        shape = CircleShape, color = cs.primaryContainer, contentColor = cs.onPrimaryContainer, shadowElevation = 3.dp,
+    ) {
+        Row(Modifier.padding(start = 24.dp, end = if (feedback.action != null) 12.dp else 24.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(feedback.text, style = MaterialTheme.typography.bodyLarge, maxLines = 2, modifier = Modifier.weight(1f))
+            feedback.actionLabel?.let { AppTextButton(onClick = onAction) { Text(it) } }
+        }
+    }
+}

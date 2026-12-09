@@ -53,6 +53,13 @@ private inline fun <reified T> Outcome.expect(): T {
 
 
 fun main() {
+    check("format: times follow the phone's 12/24-hour setting") {
+        val t = java.time.LocalTime.of(16, 5)
+        try {
+            Fmt.use24Hour = { true };  require(Fmt.time(t) == "16:05") { Fmt.time(t) }
+            Fmt.use24Hour = { false }; require(Fmt.time(t) == "4:05 PM") { Fmt.time(t) }; require(Fmt.time(java.time.LocalTime.of(0, 0)) == "12:00 AM")
+        } finally { Fmt.use24Hour = { true } }
+    }
     check("parser: corpus (every sentence we have met, parsed as expected)") {
         val bad = CORPUS.lines().filter { " => " in it }.mapNotNull { line ->
             val (input, want) = line.split(" => ", limit = 2)
