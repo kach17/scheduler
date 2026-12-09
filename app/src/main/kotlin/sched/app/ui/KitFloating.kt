@@ -2,6 +2,7 @@
 
 package sched.app.ui
 
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingToolbarDefaults
@@ -34,8 +35,12 @@ fun FloatingBar(
 
 /** The round button inside the toolbar. */
 @Composable
-fun FloatingBarButton(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
-    FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = {}, modifier = modifier.semantics { contentDescription = label }, content = content)
+fun FloatingBarButton(label: String, onScreenReaderActivate: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    // A finger holds this button; a screen reader's plain activation is answered with how to use it, never with nothing.
+    FloatingToolbarDefaults.VibrantFloatingActionButton(
+        onClick = {}, content = content,
+        modifier = modifier.semantics { contentDescription = label; onClick(null) { onScreenReaderActivate(); true } },
+    )
 
 /** A small floating pill with a label: the toolbar's colours and height. */
 @Composable

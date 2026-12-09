@@ -45,7 +45,6 @@ private val dateFmt = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefau
 fun NowScreen(vm: MainViewModel) {
     val actions = LocalActions.current
     val s by vm.state.collectAsState()
-    val settings by vm.settings.collectAsState()
     val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -94,19 +93,19 @@ fun NowScreen(vm: MainViewModel) {
 
     AppScreen {
         Column(Modifier.fillMaxSize()) {
-            TopBar(title, caption, s.waiting, onWaiting = vm::openMissed, onSettings = vm::openSettings,
+            TopBar(title, caption, s.waiting, s.needsSetup, onWaiting = vm::openMissed, onSettings = vm::openSettings,
                 onTitle = vm::openMonth, onSwipe = { by -> vm.showFrom(s.anchor.plusDays(by.toLong())); scope.launch { scroll.scrollTo(0) } })
 
             // Everything under the bar is one area, so the month, the veil and the timeline always start where the bar ends.
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // The timeline. While the mic is held, a blurred copy fades in from the bottom up (no hard edge).
-                Box(Modifier.fillMaxSize().veilFade({ veil.value }, inverse = true)) {
-                    Timeline(layout, s.now, scroll, onTap = vm::openEdit, countdown = settings.countdown, selected = selected, ghost = ghost, onEmptyTap = vm::openNew,
-                        hint = if (s.entries.isEmpty() && s.panel is Panel.None) Texts.EMPTY_HINT else null)
+                Box(Modifier.fillMaxSize().inert(s.monthOpen).veilFade({ veil.value }, inverse = true)) {
+                    Timeline(layout, s.now, scroll, onTap = vm::openEdit, selected = selected, ghost = ghost, onEmptyTap = vm::openNew,
+                        hint = if (s.loaded && s.entries.isEmpty() && s.panel is Panel.None) Texts.EMPTY_HINT else null)
                 }
                 if (veilOn || s.listening) {
                     Box(Modifier.fillMaxSize().veilFade({ veil.value }, inverse = false)) {
-                        Timeline(layout, s.now, scroll, onTap = {}, modifier = Modifier.blur(Measure.Blur), countdown = settings.countdown)
+                        Timeline(layout, s.now, scroll, onTap = {}, modifier = Modifier.blur(Measure.Blur))
                     }
                     Box(Modifier.fillMaxSize().drawBehind {
                         drawRect(Brush.verticalGradient(0.25f to Color.Transparent, 0.78f to cs.primaryContainer.tint(Emphasis.ListeningVeil * veil.value)))
@@ -163,8 +162,8 @@ fun NowScreen(vm: MainViewModel) {
                     FloatingBar(
                         fab = {
                             FloatingBarButton(
-                                Texts.TALK,
-                                Modifier.holdToTalk(
+                                Texts.TALK, vm::holdHint,
+                                Modifier.dimmed(if (s.voiceReady) Dim.None else Dim.Off).holdToTalk(
                                     onDown = { if (actions.micGranted()) { haptics.holdStarted(); vm.holdStart() } else actions.requestMic() },
                                     onUp = { if (vm.holdEnd() == HoldToTalk.Release.SEND) haptics.sent() },
                                     onCancel = { haptics.cancelled(); vm.holdCancel() },
@@ -183,14 +182,18 @@ fun NowScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun TopBar(title: String, caption: String, waiting: Int, onWaiting: () -> Unit, onSettings: () -> Unit, onTitle: () -> Unit, onSwipe: (Int) -> Unit) {
+private fun TopBar(title: String, caption: String, waiting: Int, needsSetup: Boolean, onWaiting: () -> Unit, onSettings: () -> Unit, onTitle: () -> Unit, onSwipe: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     ScreenBar(
         align = Alignment.Top,
-        trailing = { AppTonalIconButton(onClick = onSettings, label = Texts.SETTINGS, modifier = Modifier.size(Measure.Touch)) { TuneGlyph() } },
+        trailing = {
+            Badged(needsSetup) {
+                AppTonalIconButton(onClick = onSettings, label = if (needsSetup) Texts.SETTINGS_ATTENTION else Texts.SETTINGS, modifier = Modifier.size(Measure.Touch)) { TuneGlyph() }
+            }
+        },
     ) {
         // Tap the date for the month; drag it sideways for the next or previous day.
-        Column(Modifier.tappable(onTitle).swipeDays(onSwipe)) {
+        Column(Modifier.tappable(onTitle, label = Texts.CHOOSE_DATE).swipeDays(onSwipe)) {
             ScreenTitle(title)
             if (caption.isNotEmpty()) Caption(caption)
         }

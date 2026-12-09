@@ -61,4 +61,10 @@ data class UiState(
     val listening: Boolean = false,
     /** Words recognised so far while the mic is held. */
     val heard: String = "",
+    /** False until the first read of the schedule is in, so "nothing planned" is not shown while it is still loading. */
+    val loaded: Boolean = false,
+    /** Whether the mic can be used right now (permission and speech service). The mic looks unavailable when it cannot. */
+    val voiceReady: Boolean = true,
+    /** Whether anything under Setup needs doing: the Settings button carries a small dot. */
+    val needsSetup: Boolean = false,
 )

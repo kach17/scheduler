@@ -37,7 +37,9 @@ class CaptureActivity : ComponentActivity() {
         enableEdgeToEdge()
         // First ever use: the app's own microphone introduction asks, once. Until then the widget just opens the app.
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // Not set up yet: the app's introduction asks. Set up before and since lost: the app says what is off.
+            val seenFirstRun = (application as SchedApp).graph.prefs.firstRunDone
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(MainActivity.EXTRA_MIC_OFF, seenFirstRun))
             finish(); return
         }
         val graph = (application as SchedApp).graph
@@ -56,7 +58,7 @@ class CaptureActivity : ComponentActivity() {
         ) { st -> shown.value = st; if (st == CaptureState.Closed) finish() }
         session = s
         setContent {
-            SchedTheme(graph.settingsModel.ui().theme) {
+            SchedTheme {
                 CaptureScreen(
                     state = shown.value,
                     onKeyboard = s::openKeyboard,

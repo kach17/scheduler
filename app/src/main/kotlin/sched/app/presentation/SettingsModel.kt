@@ -12,13 +12,10 @@ interface SettingsStore {
     var sleepTo: LocalTime
     var gapMinutes: Int
     var speakReplies: Boolean
-    var theme: ThemeChoice
-    var countdown: Boolean
 }
 
 /** What the Settings screen shows. */
-data class SettingsUi(val sleepFrom: LocalTime, val sleepTo: LocalTime, val gap: GapChoice, val speakReplies: Boolean,
-                      val theme: ThemeChoice, val countdown: Boolean)
+data class SettingsUi(val sleepFrom: LocalTime, val sleepTo: LocalTime, val gap: GapChoice, val speakReplies: Boolean)
 
 /** One owner for the settings: builds the core's Settings, the sleep window for the timeline, and the UI view. */
 class SettingsModel(private val store: SettingsStore) {
@@ -31,12 +28,10 @@ class SettingsModel(private val store: SettingsStore) {
     /** wake to sleep, as the timeline wants them. */
     fun sleepWindow(): Pair<LocalTime, LocalTime> = store.sleepTo to store.sleepFrom
 
-    fun ui() = SettingsUi(store.sleepFrom, store.sleepTo, GapChoice.of(store.gapMinutes), store.speakReplies, store.theme, store.countdown)
+    fun ui() = SettingsUi(store.sleepFrom, store.sleepTo, GapChoice.of(store.gapMinutes), store.speakReplies)
     val speakReplies: Boolean get() = store.speakReplies
 
     fun setSleep(from: LocalTime, to: LocalTime) { store.sleepFrom = from; store.sleepTo = to }
     fun setGap(g: GapChoice) { store.gapMinutes = g.minutes }
     fun setSpeakReplies(on: Boolean) { store.speakReplies = on }
-    fun setTheme(t: ThemeChoice) { store.theme = t }
-    fun setCountdown(on: Boolean) { store.countdown = on }
 }

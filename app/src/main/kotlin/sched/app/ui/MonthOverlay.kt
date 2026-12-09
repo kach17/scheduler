@@ -67,10 +67,10 @@ private fun DayCell(c: MonthCell, selected: Boolean, onClick: () -> Unit, modifi
     val fill = settle(if (selected) cs.primary else if (c.today) cs.primaryContainer else cs.surfaceContainerHigh)
     val ink = settle(if (selected) cs.onPrimary else if (c.today) cs.onPrimaryContainer else cs.onSurface)
     val dim = if (!c.inMonth) Dim.Off else if (c.past && !selected) Dim.Past else Dim.None
-    Column(modifier.height(Measure.Touch).dimmed(dim).tappable(onClick, minTouch = false),
+    Column(modifier.heightIn(min = Measure.Touch).dimmed(dim).tappable(onClick, minTouch = false).spoken(Texts.dayDescription(c.date, c.count), chosen = selected),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(DAY_DISC).disc(fill), contentAlignment = Alignment.Center) {
-            Text(c.date.dayOfMonth.toString(), color = ink, style = MaterialTheme.typography.bodyMedium)
+            CappedFontScale { Text(c.date.dayOfMonth.toString(), color = ink, style = MaterialTheme.typography.bodyMedium) }
         }
         Row(Modifier.height(DOT * 2).padding(top = Space.Xxs), horizontalArrangement = Arrangement.spacedBy(Space.Xxs)) {
             repeat(c.dots) { Box(Modifier.size(DOT).disc(cs.primary)) }

@@ -10,10 +10,10 @@ People with ADHD who lose track of time, struggle to start tasks, and forget thi
 - **Capture faster than forgetting.** Hold the mic, or tap the widget's mic and say one sentence; no fields first.
 - **Few decisions.** The app proposes one slot. "Next option" is secondary.
 - **No shame.** No red "overdue", no streaks, no guilt wording. A missed task reads "Still on your list" with three equal choices.
-- **Decisions are the enemy.** At most three choices on screen, one clearly primary. Defaults are fixed, not asked: a task with no length is 15 minutes. Nothing blocks you from carrying on. Edits apply instantly with Undo, no Save button. Rarely used options (reminder, colour, delete) sit behind "More".
+- **Decisions are the enemy.** At most three choices on screen, one clearly primary. Defaults are fixed, not asked: a task with no length is 15 minutes. Nothing blocks you from carrying on. Edits apply instantly with Undo; the edit form keeps one Save (or Add) button. Rarely used options (reminder, delete) sit behind "More".
 - **Sparse.** Show only what is still ahead today: finished items disappear. Hour grid lines are left out; only a few time labels show.
-- **Predictable.** Same layout and button positions on every screen. Little motion, only to confirm that something happened.
-- **Colour means something.** One accent marks what is next or new. Everything else is neutral. The user can colour an item by hand.
+- **Predictable.** Same layout and button positions on every screen. Motion explains where things come from and go (screens slide, sheets rise); it is never decoration.
+- **Colour means something.** One accent marks what is next or new. Everything else is neutral.
 
 ## Platform
 - Kotlin, Jetpack Compose, Room, java.time, AlarmManager/NotificationManager.
@@ -24,7 +24,7 @@ People with ADHD who lose track of time, struggle to start tasks, and forget thi
 - A home-screen widget (next item + mic) opens a small capture bar, never the app. It listens hands-free for one sentence; this is the only hands-free place.
 
 ## Screens
-The design canvas is the source of truth (boards V5 to V7 for the app, V8 for the capture bar, W1 and W2 for the widget). In short: **Now** (the timeline, one quiet status line, a toolbar with Type and the mic), one **sheet** at a time for questions, proposals, lists and edits, **Settings** (four rows), three **first-run** screens, and the widget's **capture bar**.
+The design canvas is the source of truth (boards V5 to V7 for the app, V8 for the capture bar, W1 and W2 for the widget). In short: **Now** (the timeline, one quiet status line, a toolbar with Type and the mic), one **sheet** at a time for questions, proposals, lists and edits, **Settings** (three settings and one action), three **first-run** screens, and the widget's **capture bar**.
 
 ## What it does
 - **Appointments:** create, update, move, cancel, query, daily/weekly view, conflict detection.
@@ -55,7 +55,6 @@ See `ARCHITECTURE.md` for the layers, the one dependency rule and where each thi
 - **Edges behind small interfaces:** Clock, ItemRepository, BusyTimeSource (no phone calendar is read; `NoBusyTime`), ReminderScheduler. Real versions in `app`, fakes in tests.
 
 ## Data
-- Each item has an optional colour (empty = neutral).
 - Room is the source of truth. One item table with a `kind` (appointment, task) and type-specific fields. Recurrence and reminder rules are stored separately.
 - Recurrence: store the rule, generate occurrences for a rolling 30-60 day window.
 - Not built yet: JSON export/import, which is needed because there is no cloud backup and backup is off.

@@ -11,7 +11,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import sched.app.presentation.GapChoice
-import sched.app.presentation.ThemeChoice
 import sched.app.presentation.Texts
 import sched.core.Fmt
 
@@ -22,6 +21,7 @@ fun SettingsScreen(vm: MainViewModel, resumes: Int) {
     val st by vm.settings.collectAsState()
     val preview by vm.importPreview.collectAsState()
     var sleepOpen by rememberSaveable { mutableStateOf(false) }
+    var spacingOpen by rememberSaveable { mutableStateOf(false) }
 
     AppScreen {
         Column(Modifier.fillMaxSize()) {
@@ -43,17 +43,16 @@ fun SettingsScreen(vm: MainViewModel, resumes: Int) {
                         )
                     }
                 }
-                Section(Texts.SECTION_DAY) {
-                    ListRow(
-                        Texts.SLEEP, Slot.Alone,
-                        onClick = { sleepOpen = true },
-                        trailing = { TrailingText("${Fmt.time(st.sleepFrom)} – ${Fmt.time(st.sleepTo)}") },
-                    )
-                    Section(Texts.GAP_TITLE, help = Texts.GAP_HELP) { ConnectedGroup(GapChoice.entries, st.gap, vm::setGap) }
-                }
-                Section(Texts.SECTION_LOOK) {
-                    Section(Texts.THEME_TITLE) { ConnectedGroup(ThemeChoice.entries, st.theme, vm::setTheme) }
-                    SwitchRow(Texts.COUNTDOWN_TITLE, st.countdown, vm::setCountdown, Slot.Alone, supporting = Texts.COUNTDOWN_HELP)
+                Section(Texts.SECTION_PLANNING) {
+                    AppGroup(2) { i, slot ->
+                        if (i == 0) ListRow(
+                            Texts.SLEEP, slot, onClick = { sleepOpen = true },
+                            trailing = { RowTrailing("${Fmt.time(st.sleepFrom)} – ${Fmt.time(st.sleepTo)}") },
+                        ) else ListRow(
+                            Texts.SPACING, slot, supporting = Texts.SPACING_HELP, onClick = { spacingOpen = true },
+                            trailing = { RowTrailing(st.gap.label) },
+                        )
+                    }
                 }
                 Section(Texts.SECTION_VOICE) {
                     SwitchRow(Texts.SPOKEN_REPLIES, st.speakReplies, vm::setSpeakReplies, Slot.Alone, supporting = Texts.SPOKEN_REPLIES_HELP)
@@ -73,6 +72,8 @@ fun SettingsScreen(vm: MainViewModel, resumes: Int) {
         onDone = { (from, to) -> vm.setSleep(from, to); sleepOpen = false },
         onDismiss = { sleepOpen = false },
     )
+
+    if (spacingOpen) AppChoiceDialog(Texts.SPACING, GapChoice.entries, st.gap, onSelect = { vm.setGap(it); spacingOpen = false }, onDismiss = { spacingOpen = false })
 
     preview?.let { p -> ImportSheet(p, onConfirm = vm::confirmImport) }
 }

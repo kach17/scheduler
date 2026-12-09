@@ -52,6 +52,9 @@ object Texts {
     const val LET_IT_GO = "Let it go"
     const val KEEP = "Keep"
     const val SETTINGS = "Settings"
+    const val CHOOSE_DATE = "Choose a date"
+    const val SETTINGS_ATTENTION = "Settings, needs attention"
+    const val WENT_WRONG = "Something went wrong. Please try again."
     const val BACK = "Back"
     const val TYPE = "Type"
     const val TALK = "Hold to talk"
@@ -76,14 +79,21 @@ object Texts {
     const val PREVIOUS_MONTH = "Previous month"
     const val NEXT_MONTH = "Next month"
     /** The chip that brings you back: "Now" while looking at today, "Today" from any other day. */
+    /** A day in the month, said in full: "Wednesday, 9 December 2026, 2 items". */
+    fun dayDescription(date: java.time.LocalDate, count: Int): String {
+        val day = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL).format(date)
+        return when (count) { 0 -> day; 1 -> "$day, 1 item"; else -> "$day, $count items" }
+    }
+
     fun backChip(anchorIsToday: Boolean) = if (anchorIsToday) NOW else TODAY
     const val CANCEL = "Cancel"
     const val NEXT = "Next"
     const val BEDTIME = "Bedtime"
     const val WAKE_UP = "Wake-up"
-    const val SLEEP = "Sleep"
-    const val GAP_TITLE = "Gap between things"
-    const val GAP_HELP = "Space kept free around each item."
+    const val SLEEP = "Sleep hours"
+    const val SPACING = "Spacing"
+    const val SECTION_PLANNING = "Planning"
+    const val SPACING_HELP = "Space kept free around each item."
     const val SECTION_SETUP = "Setup"
     const val SETUP_VOICE = "Voice"
     const val SETUP_REMINDERS = "Reminders"
@@ -94,11 +104,6 @@ object Texts {
     const val NEEDS_ATTENTION = "Needs attention"
     const val SET_UP = "Set up"
     const val REMINDERS_SILENT = "That reminder won't sound: notifications are off."
-    const val SECTION_DAY = "Day"
-    const val SECTION_LOOK = "Look"
-    const val THEME_TITLE = "Theme"
-    const val COUNTDOWN_TITLE = "Countdown"
-    const val COUNTDOWN_HELP = "“in 25 min” on what's next"
     const val SECTION_VOICE = "Voice"
     const val SECTION_CALENDAR = "Calendar"
     const val SPOKEN_REPLIES = "Spoken replies"

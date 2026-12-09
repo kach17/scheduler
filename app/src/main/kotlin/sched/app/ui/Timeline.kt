@@ -1,5 +1,7 @@
 package sched.app.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import sched.core.Fmt
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -11,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -52,7 +55,6 @@ fun Timeline(
     scroll: ScrollState,
     onTap: (Occurrence) -> Unit,
     modifier: Modifier = Modifier,
-    countdown: Boolean = false,
     /** The item the edit form is open for: drawn solid so it stays findable behind the sheet. */
     selected: Occurrence? = null,
     /** A block for the slot the person tapped while the add form is open. */
@@ -64,7 +66,7 @@ fun Timeline(
     val cs = MaterialTheme.colorScheme
     val occs = layout.blocks.map { it.occ }
     val focal = StatusLine.focus(now, occs)
-    val note = if (countdown) Texts.countdown(StatusLine.of(now, occs)) else null
+    val note = Texts.countdown(StatusLine.of(now, occs))
 
     Box(
         modifier.verticalScroll(scroll).fillMaxWidth().height(layout.totalDp.dp)
@@ -77,13 +79,13 @@ fun Timeline(
         layout.hours.forEach { h ->
             Text(
                 h.label, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.End, modifier = Modifier.offset(y = h.topDp.dp - LABEL_LIFT).width(LABEL_W),
+                textAlign = TextAlign.End, modifier = Modifier.offset(y = h.topDp.dp - LABEL_LIFT).width(LABEL_W).decorative(),
             )
         }
         layout.headers.drop(1).forEach { d ->
             Text(
                 d.title, color = cs.primary, style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.offset(x = Space.Xl, y = d.topDp.dp + HEADER_DROP),
+                modifier = Modifier.offset(x = Space.Xl, y = d.topDp.dp + HEADER_DROP).asHeading(),
             )
         }
         layout.nights.forEachIndexed { i, n ->
@@ -100,9 +102,12 @@ fun Timeline(
         }
         layout.blocks.forEach { b ->
             val isSelected = selected != null && b.occ.item.id == selected.item.id && b.occ.range.start == selected.range.start
-            Block(b, now, isFocal = b.occ === focal, selected = isSelected, note = if (b.occ === focal) note else null, onTap)
+            // Keyed by what it is, so a block that stays keeps its place, and one that is new (another day, a new item) fades in.
+            key(b.occ.item.id, b.occ.range.start) {
+                Arrive(Modifier.placed(b)) { Block(b, now, isFocal = b.occ === focal, selected = isSelected, note = if (b.occ === focal) note else null, onTap) }
+            }
         }
-        ghost?.let { Block(it, now, isFocal = false, selected = true, note = null, onTap = {}) }
+        ghost?.let { Block(it, now, isFocal = false, selected = true, note = null, onTap = {}, modifier = Modifier.placed(it)) }
 
         // The past fades back; the now-line sits on top of everything.
         if (layout.nowDp > 0f) {
@@ -113,8 +118,12 @@ fun Timeline(
     }
 }
 
+/** Where a block sits on the timeline: its lane across, its start down, its length tall. */
+private fun Modifier.placed(b: PlacedBlock): Modifier =
+    offset(x = GUTTER + LANE_STEP * b.lane, y = b.topDp.dp).padding(end = Space.L + LANE_STEP * b.lane).fillMaxWidth().height(b.heightDp.dp)
+
 @Composable
-private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, selected: Boolean, note: String?, onTap: (Occurrence) -> Unit) {
+private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, selected: Boolean, note: String?, onTap: (Occurrence) -> Unit, modifier: Modifier = Modifier.fillMaxSize()) {
     val cs = MaterialTheme.colorScheme
     val o = b.occ
     val role = when { selected -> Role.BlockOpen; isFocal -> Role.BlockNow; else -> Role.Block }
@@ -123,23 +132,27 @@ private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, selected
     AppSurface(
         role,
         onClick = { onTap(o) },
-        modifier = Modifier.offset(x = GUTTER + LANE_STEP * b.lane, y = b.topDp.dp).padding(end = Space.L + LANE_STEP * b.lane).fillMaxWidth().height(b.heightDp.dp),
+        modifier = modifier,
     ) {
         Box {
             if (running) {
                 val elapsed = Duration.between(o.range.start, now).toMinutes().coerceAtLeast(0)
                 Box(Modifier.fillMaxWidth().height((elapsed * ContinuousLayout.DP_PER_MIN).dp.coerceAtMost(b.heightDp.dp)).background(cs.primary.tint(Emphasis.Progress)))
             }
+            val titleStyle = if (isFocal) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium
+            val subStyle = MaterialTheme.typography.bodyMedium
+            val title = o.item.title.ifBlank { Texts.REMINDER }
+            val t = Fmt.time(o.range.start)
+            val span = if (o.item.kind == Kind.REMINDER) t else "$t – ${Fmt.time(o.range.end)}"
+            val sub = if (note != null) "$span · $note" else span
+            // A block's height is its length, so at a large font two lines may not fit: then the time joins the title's line.
+            val pad = Space.M * 2 + if (isFocal) Space.S else 0.dp
+            val two = with(LocalDensity.current) { b.heightDp.dp >= pad + titleStyle.lineHeight.toDp() + subStyle.lineHeight.toDp() }
             Column(Modifier.padding(horizontal = Space.L, vertical = Space.M).padding(top = if (isFocal) Space.S else 0.dp)) {
-                Text(
-                    o.item.title.ifBlank { Texts.REMINDER },
-                    style = if (isFocal) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium, maxLines = 1,
-                )
-                val t = Fmt.time(o.range.start)
-                val span = if (o.item.kind == Kind.REMINDER) t else "$t – ${Fmt.time(o.range.end)}"
-                val sub = if (note != null) "$span · $note" else span
-                Text(sub, style = MaterialTheme.typography.bodyMedium, color = LocalContentColor.current.tint(Emphasis.Secondary), maxLines = 1)
+                if (two) {
+                    Text(title, style = titleStyle, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Text(sub, style = subStyle, color = LocalContentColor.current.tint(Emphasis.Secondary), maxLines = 1)
+                } else Text("$title · $t", style = titleStyle, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

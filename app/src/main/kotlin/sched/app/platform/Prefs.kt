@@ -4,7 +4,6 @@ import android.content.Context
 import java.time.LocalDateTime
 import java.time.LocalTime
 import sched.app.presentation.SettingsStore
-import sched.app.presentation.ThemeChoice
 
 /** Tiny key-value store for the few things that are not schedule data. */
 class Prefs(context: Context) : SettingsStore {
@@ -14,14 +13,6 @@ class Prefs(context: Context) : SettingsStore {
     override var speakReplies: Boolean
         get() = p.getBoolean("speakReplies", true)
         set(v) = p.edit().putBoolean("speakReplies", v).apply()
-
-    override var theme: ThemeChoice
-        get() = ThemeChoice.named(p.getString("theme", null))
-        set(v) = p.edit().putString("theme", v.name).apply()
-
-    override var countdown: Boolean
-        get() = p.getBoolean("countdown", true)
-        set(v) = p.edit().putBoolean("countdown", v).apply()
 
     var firstRunDone: Boolean
         get() = p.getBoolean("firstRunDone", false)

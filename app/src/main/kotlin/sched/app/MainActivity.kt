@@ -6,13 +6,11 @@ import android.os.Build
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.content.ContextCompat
@@ -37,16 +35,9 @@ class MainActivity : ComponentActivity() {
             askMic = { askMicLater.launch(Manifest.permission.RECORD_AUDIO) },
             askNotifications = { if (Build.VERSION.SDK_INT >= 33) askNotificationsLater.launch(Manifest.permission.POST_NOTIFICATIONS) })
         if (savedInstanceState == null) openFromWidget(intent)
+        enableEdgeToEdge()   // bars follow the phone's light or dark, like the rest of the app
         setContent {
-            val look by vm.settings.collectAsState()
-            // Bars follow the app's own light/dark choice, which can differ from the phone's.
-            val dark = look.theme.dark(isSystemInDarkTheme())
-            DisposableEffect(dark) {
-                val bar = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
-                enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
-                onDispose { }
-            }
-            SchedTheme(look.theme) {
+            SchedTheme {
                 // First run is a short line of steps kept here; once it is over, Now and Settings are the ViewModel's.
                 var first by rememberSaveable { mutableStateOf<Step?>(if (prefs.firstRunDone) null else Step.FirstMic) }
                 val app by vm.state.collectAsState()
@@ -65,7 +56,7 @@ class MainActivity : ComponentActivity() {
                     first = if (vm.voiceAvailable) Step.FirstReminders else Step.FirstPack
                 }
                 // Later: the prompt comes the first time the mic is held. That press is dropped; the next one works.
-                val micLater = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+                val micLater = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (!granted) vm.voiceProblem() }
                 val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
                     alarmsThenFinish()
                 }
@@ -118,7 +109,9 @@ class MainActivity : ComponentActivity() {
 
     /** A widget item opens the app at that item's edit form. */
     private fun openFromWidget(i: Intent?) {
-        val id = i?.getLongExtra(EXTRA_ITEM, -1L) ?: return
+        i ?: return
+        if (i.getBooleanExtra(EXTRA_MIC_OFF, false)) { i.removeExtra(EXTRA_MIC_OFF); vm.voiceProblem() }   // the widget's mic had no permission
+        val id = i.getLongExtra(EXTRA_ITEM, -1L)
         if (id < 0) return
         val secs = i.getLongExtra(EXTRA_START, 0L)
         i.removeExtra(EXTRA_ITEM)                       // a rotation must not open it again
@@ -130,6 +123,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_ITEM = "sched.app.ITEM"
         const val EXTRA_START = "sched.app.START"
+        const val EXTRA_MIC_OFF = "sched.app.MIC_OFF"
     }
 
     /** Counts returns to the app, so Settings re-reads the phone after the person comes back from a system page. */

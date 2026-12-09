@@ -20,11 +20,11 @@ import androidx.compose.ui.text.style.TextAlign
 
 /** The one label style: small, in the main colour. */
 @Composable fun LabelText(t: String, modifier: Modifier = Modifier) =
-    Text(t, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, modifier = modifier)
+    Text(t, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, modifier = modifier.asHeading())
 
 /** The title of a screen or a sheet: one style, so the two always match. */
 @Composable fun ScreenTitle(t: String, modifier: Modifier = Modifier) =
-    Text(t, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall, modifier = modifier)
+    Text(t, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall, modifier = modifier.asHeading())
 
 /** Reading text under a title: a sentence or two, in the quiet colour. */
 @Composable fun SheetText(t: String, modifier: Modifier = Modifier, align: TextAlign? = null) =

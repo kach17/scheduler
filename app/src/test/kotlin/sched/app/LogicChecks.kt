@@ -90,11 +90,6 @@ fun main() {
         val a = occ("A", 9, 30, 10, 0); val b = occ("B", 11, 0, 11, 30); val run = occ("R", 8, 30, 9, 50)
         eq(StatusLine.focus(NOW, listOf(b, a)), a); eq(StatusLine.focus(NOW, listOf(b, run, a)), run); eq(StatusLine.focus(NOW, emptyList()), null)
     }
-    check("theme: system follows the phone, light and dark do not; unknown names fall back to system") {
-        eq(ThemeChoice.SYSTEM.dark(true), true); eq(ThemeChoice.SYSTEM.dark(false), false)
-        eq(ThemeChoice.LIGHT.dark(true), false); eq(ThemeChoice.DARK.dark(false), true)
-        eq(ThemeChoice.named("DARK"), ThemeChoice.DARK); eq(ThemeChoice.named("x"), ThemeChoice.SYSTEM); eq(ThemeChoice.named(null), ThemeChoice.SYSTEM)
-    }
     check("anchor: days start at the anchor, now-line and trimmed morning stay with today") {
         val tomorrowDate = NOW.toLocalDate().plusDays(1)
         val c = ContinuousLayout.build(NOW, emptyList(), 2, LocalTime.of(7, 0), LocalTime.of(23, 0), tomorrowDate)
@@ -112,6 +107,15 @@ fun main() {
         eq(cells.first { it.date == today.minusDays(1) }.past, true); eq(cells.first { it.date == today }.past, false)
         eq(listOf(today, today.plusDays(1), today.plusDays(2), today.plusDays(3)).map { d -> cells.first { it.date == d }.dots }, listOf(1, 2, 3, 0))
         eq(MonthGrid.weekdays(DayOfWeek.SUNDAY).first(), DayOfWeek.SUNDAY)
+    }
+    check("month: a day is spoken in full, with how many things it holds") {
+        val today = LocalDate.of(2026, 12, 8)
+        val cells = MonthGrid.cells(java.time.YearMonth.of(2026, 12), today, DayOfWeek.MONDAY, mapOf(today to 1, today.plusDays(2) to 9))
+        eq(listOf(today, today.plusDays(1), today.plusDays(2)).map { d -> cells.first { it.date == d }.count }, listOf(1, 0, 9))
+        val said = Texts.dayDescription(today, 9)
+        check2(said.endsWith(", 9 items") && said.contains("2026"), "said: $said")
+        check2(Texts.dayDescription(today, 1).endsWith(", 1 item"), "one")
+        check2(!Texts.dayDescription(today, 0).contains("item"), "none")
     }
     check("chip: says Now on today, Today from another day") { eq(Texts.backChip(true), "Now"); eq(Texts.backChip(false), "Today") }
     check("draft: from an occurrence, push an end past the start, spot changes") {
@@ -270,13 +274,12 @@ END:VCALENDAR"""
         val store = object : SettingsStore {
             override var sleepFrom = LocalTime.of(23, 0); override var sleepTo = LocalTime.of(7, 0)
             override var gapMinutes = 10; override var speakReplies = true
-            override var theme = ThemeChoice.SYSTEM; override var countdown = true
         }
         val m = SettingsModel(store)
         eq(m.core().buffer, Duration.ofMinutes(10)); eq(m.sleepWindow(), LocalTime.of(7, 0) to LocalTime.of(23, 0))
-        m.setSleep(LocalTime.of(0, 30), LocalTime.of(8, 0)); m.setGap(GapChoice.TWENTY); m.setSpeakReplies(false); m.setTheme(ThemeChoice.DARK); m.setCountdown(false)
+        m.setSleep(LocalTime.of(0, 30), LocalTime.of(8, 0)); m.setGap(GapChoice.TWENTY); m.setSpeakReplies(false)
         eq(m.core().buffer, Duration.ofMinutes(20)); eq(m.core().blocked.first().from, LocalTime.of(0, 30))
-        eq(m.ui(), SettingsUi(LocalTime.of(0, 30), LocalTime.of(8, 0), GapChoice.TWENTY, false, ThemeChoice.DARK, false))
+        eq(m.ui(), SettingsUi(LocalTime.of(0, 30), LocalTime.of(8, 0), GapChoice.TWENTY, false))
     }
 
     val tomorrow = NOW.toLocalDate().plusDays(1)

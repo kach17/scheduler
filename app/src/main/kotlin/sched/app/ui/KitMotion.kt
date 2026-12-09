@@ -7,7 +7,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -50,6 +53,26 @@ fun Appear(visible: Boolean, modifier: Modifier = Modifier, slide: Boolean = tru
         exit = fadeOut(motion.fastEffectsSpec()) + if (slide) slideOutVertically(motion.fastSpatialSpec<IntOffset>()) { it / 6 } else ExitTransition.None,
         content = content,
     )
+}
+
+/** Something that was not there a moment ago fades in instead of popping. What is already there when its screen first draws shows at once. */
+@Composable
+fun Arrive(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+    AnimatedVisibility(shown, modifier, enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()), exit = ExitTransition.None) { content() }
+}
+
+/**
+ * A panel that turns into another kind of panel (a question into a proposal) crossfades; one that only gets new content of
+ * the same [kind] updates in place. Its height is left to the container around it to ease.
+ */
+@Composable
+fun <S : Any> Swap(target: S, kind: (S) -> Any, content: @Composable (S) -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedContent(
+        targetState = target, contentKey = kind, label = "swap",
+        transitionSpec = { (fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())).using(SizeTransform(clip = false) { _, _ -> snap() }) },
+    ) { content(it) }
 }
 
 private class Held<T>(var value: T?)

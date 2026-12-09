@@ -37,7 +37,9 @@ fun PanelHost(vm: MainViewModel, panel: Panel, today: LocalDate, reserve: Dp, mo
         when (p) {
             is Panel.Edit -> AppSheet(bottom = Space.L, ime = true) { EventForm(vm, today, p.occ, null) }
             is Panel.New -> AppSheet(bottom = Space.L, ime = true) { EventForm(vm, today, null, p.start) }
-            else -> AppSheet(bottom = if (p is Panel.Typing) Space.L else reserve + Space.S, ime = p is Panel.Typing) { CaptureContent(vm, p) }
+            else -> AppSheet(bottom = if (p is Panel.Typing) Space.L else reserve + Space.S, ime = p is Panel.Typing) {
+                Swap(p, kind = { it::class }) { q -> SheetStack { CaptureContent(vm, q) } }
+            }
         }
     }
     if (panel is Panel.EditMore) ModalSheet { EditMoreContent(vm, panel.occ) }
@@ -71,7 +73,7 @@ private fun ColumnScope.CaptureContent(vm: MainViewModel, panel: Panel) {
             ScreenTitle(panel.title)
             ScrollingRows {
                 AppGroup(panel.rows) { r, slot ->
-                    ListRow(r.text, slot, trailing = r.time?.let { { TrailingText(it) } })
+                    ListRow(r.text, slot, value = r.time)
                 }
             }
         }

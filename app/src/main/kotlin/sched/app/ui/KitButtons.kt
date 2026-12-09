@@ -2,6 +2,7 @@
 
 package sched.app.ui
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -67,10 +68,18 @@ fun AppTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: B
 /** A row of action buttons sized by weight, with a gap above it. */
 data class Act(val label: String, val onClick: () -> Unit, val weight: Float = 1f, val tone: Tone = Tone.Quiet, val enabled: Boolean = true)
 
+/** From this font size up, a row of actions becomes a column. */
+private const val STACK_FROM_SCALE = 1.3f
+
 @Composable
 fun ActionRow(vararg acts: Act, modifier: Modifier = Modifier) {
     Spacer(Modifier.height(Space.S))
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+    if (acts.size > 1 && LocalDensity.current.fontScale > STACK_FROM_SCALE) {
+        // Big text: one button per line, the main action first, so no label is squeezed.
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            acts.sortedByDescending { it.tone.commits }.forEach { ActionButton(it.label, it.tone, it.onClick, Modifier.fillMaxWidth(), enabled = it.enabled) }
+        }
+    } else Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
         // The main action always sits on the right, where Android people look for it.
         acts.sortedBy { it.tone.commits }.forEach { ActionButton(it.label, it.tone, it.onClick, Modifier.weight(it.weight), enabled = it.enabled) }
     }

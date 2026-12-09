@@ -23,11 +23,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import sched.app.presentation.Texts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.Role as SemanticsRole
 import sched.app.presentation.Feedback
+import sched.app.presentation.Labeled
 
 /**
  * Every raised or filled area in the app is one of these roles. A role decides colour, content colour, shape and height
@@ -155,6 +159,25 @@ fun AppDialog(title: String, onDismiss: () -> Unit, confirm: @Composable () -> U
     )
 }
 
+/** A short list of choices in a dialog: tapping one picks it and closes. The current one is marked. */
+@Composable
+fun <T : Labeled> AppChoiceDialog(title: String, options: List<T>, selected: T, onSelect: (T) -> Unit, onDismiss: () -> Unit) =
+    AppDialog(title, onDismiss, confirm = {}, cancel = { AppTextButton(onClick = onDismiss) { Text(Texts.CANCEL) } }) {
+        Column(Modifier.selectableGroup()) {
+            options.forEach { option ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = Measure.Touch)
+                        .selectable(selected = option == selected, role = SemanticsRole.RadioButton, onClick = { onSelect(option) }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = option == selected, onClick = null)
+                    Spacer(Modifier.width(Space.M))
+                    Text(option.label)
+                }
+            }
+        }
+    }
+
 @Composable
 fun AppDatePickerDialog(onDismiss: () -> Unit, confirm: @Composable () -> Unit, cancel: @Composable () -> Unit, content: @Composable () -> Unit) {
     DatePickerDialog(onDismissRequest = onDismiss, confirmButton = confirm, dismissButton = cancel, colors = DatePickerDefaults.colors(containerColor = Role.Overlay.container())) { content() }
@@ -177,7 +200,12 @@ fun sheetTopShape(): Shape {
 /** The padded, spaced column every sheet body uses, so spacing is decided once. */
 @Composable
 fun SheetBody(bottom: Dp = Space.Xl, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
-    Column(modifier.padding(start = Space.Xl, end = Space.Xl, bottom = bottom), verticalArrangement = Arrangement.spacedBy(Space.S), content = content)
+    SheetStack(modifier.padding(start = Space.Xl, end = Space.Xl, bottom = bottom), content)
+
+/** What goes inside a sheet, one thing under another with the one gap. */
+@Composable
+fun SheetStack(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.S), content = content)
 
 /** Shared modal bottom sheet so EditMore and Import match Capture sheets identically. */
 @Composable

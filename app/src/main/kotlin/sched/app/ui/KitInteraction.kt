@@ -15,6 +15,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role as SemanticsRole
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
@@ -38,6 +43,19 @@ fun Modifier.scrim(onDismiss: () -> Unit): Modifier =
 @Composable
 fun Modifier.absorbTaps(): Modifier =
     clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+
+/** Read as a title by screen readers, so people can jump from one to the next. */
+fun Modifier.asHeading(): Modifier = semantics { heading() }
+
+/** Decoration only: a screen reader skips it (the hour labels down the timeline, say). */
+fun Modifier.decorative(): Modifier = clearAndSetSemantics {}
+
+/** What is behind a panel that takes over the screen: out of reach of a screen reader while the panel is open. */
+fun Modifier.inert(on: Boolean): Modifier = if (on) clearAndSetSemantics {} else this
+
+/** One spoken sentence for a thing made of several parts, with whether it is the chosen one. */
+fun Modifier.spoken(text: String, chosen: Boolean? = null): Modifier =
+    semantics(mergeDescendants = true) { contentDescription = text; if (chosen != null) selected = chosen }
 
 /** The few strengths of "less there". */
 enum class Dim(val level: Float) { None(1f), Past(0.55f), Off(0.38f) }

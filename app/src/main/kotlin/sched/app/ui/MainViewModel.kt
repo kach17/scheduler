@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,12 +53,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         viewModelScope.launch(Dispatchers.IO) {
-            val now = graph.clock.now()
-            // Looking at today stays looking at today when midnight passes; any other day stays put.
-            val before = _state.value
-            val anchor = if (before.anchor == before.now.toLocalDate()) now.toLocalDate() else before.anchor
-            val snap = assistant.snapshot(anchor)
-            _state.update { it.copy(now = now, anchor = anchor, entries = snap.entries, waiting = snap.waiting) }
+            try {
+                val now = graph.clock.now()
+                // Looking at today stays looking at today when midnight passes; any other day stays put.
+                val before = _state.value
+                val anchor = if (before.anchor == before.now.toLocalDate()) now.toLocalDate() else before.anchor
+                val snap = assistant.snapshot(anchor)
+                val voice = graph.setup.voice()
+                val reminders = graph.setup.reminders()
+                _state.update {
+                    it.copy(now = now, anchor = anchor, entries = snap.entries, waiting = snap.waiting,
+                        loaded = true, voiceReady = voice.ok, needsSetup = !voice.ok || !reminders.ok)
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { /* keep showing what is there */ }
         }
     }
 
@@ -67,6 +75,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun monthLoad(month: YearMonth): Map<LocalDate, Int> = withContext(Dispatchers.IO) { assistant.monthLoad(month) }
 
     // ------------------------------------------------------------------ voice: hold, speak, let go
+
+    /** The mic cannot be used: says why, with the one step that fixes it. Also what the widget asks for when it has no permission. */
+    fun voiceProblem() {
+        val v = graph.setup.voice()
+        if (!v.ok) showNotice(v.problem ?: Texts.VOICE_UNAVAILABLE, v.fix)
+    }
+
+    /** A screen reader's plain activation of the mic: it cannot hold, so it is told how. */
+    fun holdHint() = showNotice(Texts.HOLD_HINT)
 
     fun holdStart() {
         speaker.stop()
@@ -182,8 +199,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setSleep(from: LocalTime, to: LocalTime) { change { setSleep(from, to) }; refresh() }
     fun setGap(g: GapChoice) = change { setGap(g) }
     fun setSpeakReplies(on: Boolean) = change { setSpeakReplies(on) }
-    fun setTheme(t: ThemeChoice) = change { setTheme(t) }
-    fun setCountdown(on: Boolean) = change { setCountdown(on) }
 
     /** Reads the chosen .ics file (Android's part) and asks [CalendarImport] what is new. Nothing is added until confirmed. */
     fun previewImport(resolver: ContentResolver, uri: Uri) {
@@ -233,7 +248,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Runs one assistant action off the main thread, shows the result, speaks it only if it came from voice. */
     private fun run(viaVoice: Boolean = false, block: () -> Presentation?) {
         viewModelScope.launch {
-            val p = withContext(Dispatchers.IO) { block() } ?: return@launch
+            val p = try { withContext(Dispatchers.IO) { block() } }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { showNotice(Texts.WENT_WRONG); return@launch }
+            if (p == null) return@launch
             apply(p, viaVoice)
             refresh()
         }

@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import sched.app.presentation.Labeled
 
 /**
@@ -98,20 +100,35 @@ fun <T : Labeled> ConnectedGroup(options: List<T>, selected: T?, onSelect: (T) -
 
 /**
  * A row of a group: Material's own segmented list item, so its corners, press morph, gap, padding and text styles are the
- * theme's. Only the container colour is ours, and it is the group's.
+ * theme's. Only the container colour is ours, and it is the group's. A row with no [onClick] is plain information: this
+ * Material version has no non-clickable segmented item, so it is drawn disabled in the normal colours and read out as one line
+ * (title, [value], supporting text) without a "disabled" announcement. Its end shows [value] or [trailing].
  */
 @Composable
 fun ListRow(
     title: String, slot: Slot, modifier: Modifier = Modifier,
-    supporting: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null,
+    supporting: String? = null, value: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null,
 ) {
+    val cs = MaterialTheme.colorScheme
     val shapes = ListItemDefaults.segmentedShapes(index = slot.index, count = slot.count)
-    val colors = ListItemDefaults.segmentedColors(containerColor = Role.Group.container())
+    val container = Role.Group.container()
     val body: @Composable () -> Unit = { Text(title) }
     val more: (@Composable () -> Unit)? = supporting?.let { { Text(it) } }
+    val end: (@Composable () -> Unit)? = trailing ?: value?.let { { TrailingText(it) } }
     val m = modifier.fillMaxWidth()
-    if (onClick != null) SegmentedListItem(onClick = onClick, shapes = shapes, modifier = m, trailingContent = trailing, supportingContent = more, colors = colors, content = body)
-    else SegmentedListItem(shapes = shapes, modifier = m, trailingContent = trailing, supportingContent = more, colors = colors, content = body)
+    if (onClick != null) SegmentedListItem(
+        onClick = onClick, shapes = shapes, modifier = m, trailingContent = end, supportingContent = more,
+        colors = ListItemDefaults.segmentedColors(containerColor = container), content = body,
+    ) else SegmentedListItem(
+        onClick = {}, enabled = false, shapes = shapes,
+        modifier = m.clearAndSetSemantics { contentDescription = listOfNotNull(title, value, supporting).joinToString(", ") },
+        trailingContent = end, supportingContent = more,
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = container, disabledContainerColor = container, disabledContentColor = cs.onSurface,
+            disabledSupportingContentColor = cs.onSurfaceVariant, disabledTrailingContentColor = cs.onSurfaceVariant,
+        ),
+        content = body,
+    )
 }
 
 /** A row with a switch: the one place that decides how switches look and behave. */

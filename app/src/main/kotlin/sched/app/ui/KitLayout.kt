@@ -3,6 +3,11 @@ package sched.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Badge
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -40,6 +45,21 @@ fun ScreenBar(
         Column(Modifier.weight(1f), content = content)
         trailing?.invoke()
     }
+}
+
+/** For text inside a fixed-size shape (the number in a day's circle): it grows with the phone's font size, but only so far. */
+@Composable
+fun CappedFontScale(max: Float = FONT_SCALE_CAP, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, minOf(d.fontScale, max)), content = content)
+}
+
+private const val FONT_SCALE_CAP = 1.3f
+
+/** A small dot on the corner of what is inside, when there is something to look at there. */
+@Composable
+fun Badged(show: Boolean, content: @Composable () -> Unit) {
+    if (show) BadgedBox(badge = { Badge() }) { content() } else content()
 }
 
 /** Tells the caller how tall this has grown, in pixels, whenever that changes. */
