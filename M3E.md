@@ -18,3 +18,7 @@ Pinned to Material 3 `1.5.0-alpha17`, checked 2026-12-09 against that release's 
 | Press morph on blocks and day cells; open block rounder | `AppSurface` (`settleShape`), `pressDisc` | in |
 | One decorative shape (cookie) on the first-run tile | `heroShape` | in |
 | Standalone sheet, loading indicator, wavy progress | | not used |
+
+## Checks that stand in for a build
+
+`tools/apicheck.py <androidx checkout at the pinned version> app/src/main/kotlin core/src/main/kotlin` reads every stock Compose, Glance and Activity call against the real API listings. It needs a checkout of androidx at the release matching the pinned version (its `api/current.txt` files), so it is run by hand when a library is bumped. The suite (`LogicChecks`) also checks, without a build, that every `android:` resource reference is on a verified list and that every named app resource exists. CI is still the final check.

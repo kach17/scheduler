@@ -133,8 +133,8 @@ class ScheduleWidget : GlanceAppWidget() {
     }
 
     /**
-     * A filled area inside the widget. Its corners are drawn by a shape whose radius is the platform's "inner radius" attribute,
-     * which the launcher resolves itself (res/drawable/widget_inner.xml): the widget's outer corners are the launcher's, and what
+     * A filled area inside the widget. Its corners are drawn by a shape whose radius is the platform's widget inner radius,
+     * which the system resolves (res/drawable/widget_inner.xml): the widget's outer corners are the launcher's, and what
      * sits inside follows them whatever the phone or launcher. The colour comes from the widget's theme.
      */
     @Composable

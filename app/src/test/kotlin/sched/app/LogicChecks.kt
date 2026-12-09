@@ -645,5 +645,39 @@ END:VCALENDAR"""
         check2(a.snapshot(day).entries.none { it.item.title == "Clash" }, "a clash is proposed, not silently added")
     }
 
+    // ---- resources: the compiler of Kotlin cannot see these, so they are read here
+    val main = java.io.File("app/src/main")
+    val resFiles = main.resolve("res").walkTopDown().filter { it.isFile && it.extension == "xml" }.toList() + main.resolve("AndroidManifest.xml")
+    check("resources: every platform (android:) reference is a known public one") {
+        if (!main.exists()) { println("      (skipped: run from the project root)"); return@check }
+        // Verified public Android names. Add one only after finding it in the platform's public API (android.R.*).
+        val known = setOf(
+            "color/transparent", "attr/colorBackground", "dimen/system_app_widget_inner_radius", "dimen/system_app_widget_background_radius",
+            "style/Theme.Material.Light.NoActionBar", "style/Theme.Material.NoActionBar", "style/Theme.Translucent.NoTitleBar",
+        )
+        val ref = Regex("""[?@]android:([A-Za-z]+/[A-Za-z0-9_.]+)""")
+        val parent = Regex("""parent="android:([A-Za-z0-9_.]+)"""")
+        val found = resFiles.flatMap { f -> f.readLines().flatMap { l ->
+            ref.findAll(l).map { it.groupValues[1] to f.name }.toList() + parent.findAll(l).map { "style/" + it.groupValues[1] to f.name }.toList()
+        } }
+        val unknown = found.filter { it.first !in known }.map { "${it.second}: android:${it.first}" }.distinct()
+        check2(unknown.isEmpty(), "not on the verified list (check android.R, then add it): " + unknown.joinToString())
+    }
+    check("resources: every app resource that is named exists") {
+        if (!main.exists()) { println("      (skipped: run from the project root)"); return@check }
+        val res = main.resolve("res")
+        val drawables = res.resolve("drawable").listFiles().orEmpty().map { it.nameWithoutExtension }.toSet()
+        val xmls = res.resolve("xml").listFiles().orEmpty().map { it.nameWithoutExtension }.toSet()
+        val values = res.resolve("values").listFiles().orEmpty().joinToString("\n") { it.readText() }
+        fun declared(kind: String) = Regex("""<$kind name="([A-Za-z0-9_.]+)"""").findAll(values).map { it.groupValues[1] }.toSet()
+        val strings = declared("string"); val styles = declared("style")
+        val have = mapOf("drawable" to drawables, "xml" to xmls, "string" to strings, "style" to styles)
+        val used = mutableListOf<Triple<String, String, String>>()   // kind, name, where
+        resFiles.forEach { f -> Regex("""@(drawable|xml|string|style)/([A-Za-z0-9_.]+)""").findAll(f.readText()).forEach { used += Triple(it.groupValues[1], it.groupValues[2], f.name) } }
+        sources("app/src/main/kotlin").forEach { (f, src) -> Regex("""\bR\.(drawable|xml|string)\.([A-Za-z0-9_]+)""").findAll(src).forEach { used += Triple(it.groupValues[1], it.groupValues[2], java.io.File(f).name) } }
+        val missing = used.filter { (k, n, _) -> n.replace('.', '_') !in (have[k] ?: emptySet()).map { it.replace('.', '_') } }.map { "${it.third}: ${it.first}/${it.second}" }.distinct()
+        check2(missing.isEmpty(), "named but not defined: " + missing.joinToString())
+    }
+
     if (failures > 0) { println("\n$failures check(s) failed"); exitProcess(1) } else println("\nall app-logic checks passed")
 }
