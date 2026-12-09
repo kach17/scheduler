@@ -203,13 +203,13 @@ fun AppDatePickerDialog(onDismiss: () -> Unit, confirm: @Composable () -> Unit, 
 @Composable
 fun heroShape(): Shape = MaterialShapes.Cookie9Sided.toShape()
 
-/** The Expressive time picker dialog: the title sits above the dial, the two buttons are the same ones every dialog has. */
+/** The time picker dialog: the title, the dial, the two buttons every dialog has. */
 @Composable
 fun AppTimeDialog(title: String, onDismiss: () -> Unit, confirm: @Composable () -> Unit, cancel: @Composable () -> Unit, content: @Composable () -> Unit) {
-    VibrantTimePickerDialog(onDismissRequest = onDismiss, confirmButton = confirm, dismissButton = cancel) {
-        Text(title, style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(bottom = Space.M).asHeading())
-        content()
-    }
+    TimePickerDialog(
+        onDismissRequest = onDismiss, confirmButton = confirm, dismissButton = cancel,
+        title = { Text(title, style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.asHeading()) },
+    ) { content() }
 }
 
 // ---------------------------------------------------------------------- sheets and messages
