@@ -1,0 +1,77 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
+package sched.app.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
+/** Buttons: the only way to put one on screen. Shape morph, press state, spoken label and dimming are decided here. */
+
+/**
+ * Full-size action button. The tone decides the colours (see [Tone]); the shape and press morph are Material 3 Expressive's.
+ * Anything that commits ticks.
+ */
+@Composable
+fun ActionButton(
+    label: String,
+    tone: Tone,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val m = modifier.heightIn(min = Measure.Action)
+    val shapes = ButtonDefaults.shapes()
+    val cs = MaterialTheme.colorScheme
+    val haptics = rememberHaptics()
+    val press: () -> Unit = if (tone.commits) ({ haptics.committed(); onClick() }) else onClick
+    when (tone) {
+        Tone.Main -> Button(onClick = press, modifier = m, enabled = enabled, shapes = shapes) { Text(label, maxLines = 1) }
+        Tone.Quiet -> FilledTonalButton(onClick = press, modifier = m, enabled = enabled, shapes = shapes) { Text(label, maxLines = 1) }
+        Tone.Danger -> FilledTonalButton(
+            onClick = press, modifier = m, enabled = enabled, shapes = shapes,
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = cs.errorContainer, contentColor = cs.onErrorContainer),
+        ) { Text(label, maxLines = 1) }
+        Tone.DangerStrong -> Button(
+            onClick = press, modifier = m, enabled = enabled, shapes = shapes,
+            colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError),
+        ) { Text(label, maxLines = 1) }
+    }
+}
+
+/**
+ * The only way to put an icon button on screen: every one gets the Expressive shape morph and press state, a spoken label,
+ * and the dimmed look when it is off. Its icon takes the button's colour.
+ */
+@Composable
+fun AppIconButton(onClick: () -> Unit, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) =
+    IconButton(onClick = onClick, modifier = modifier.iconLabel(label), enabled = enabled, shapes = IconButtonDefaults.shapes()) { IconContent(enabled, content) }
+
+@Composable
+fun AppTonalIconButton(onClick: () -> Unit, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) =
+    FilledTonalIconButton(onClick = onClick, modifier = modifier.iconLabel(label), enabled = enabled, shapes = IconButtonDefaults.shapes()) { IconContent(enabled, content) }
+
+private fun Modifier.iconLabel(label: String) = semantics { contentDescription = label }
+
+@Composable
+private fun IconContent(enabled: Boolean, content: @Composable () -> Unit) = Box(Modifier.dimmed(if (enabled) Dim.None else Dim.Off)) { content() }
+
+@Composable
+fun AppTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
+    TextButton(onClick = onClick, modifier = modifier, enabled = enabled, shapes = ButtonDefaults.shapes(), content = content)
+
+/** A row of action buttons sized by weight, with a gap above it. */
+data class Act(val label: String, val onClick: () -> Unit, val weight: Float = 1f, val tone: Tone = Tone.Quiet, val enabled: Boolean = true)
+
+@Composable
+fun ActionRow(vararg acts: Act, modifier: Modifier = Modifier) {
+    Spacer(Modifier.height(Space.S))
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+        // The main action always sits on the right, where Android people look for it.
+        acts.sortedBy { it.tone.commits }.forEach { ActionButton(it.label, it.tone, it.onClick, Modifier.weight(it.weight), enabled = it.enabled) }
+    }
+}

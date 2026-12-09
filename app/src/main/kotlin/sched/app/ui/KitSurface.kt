@@ -1,0 +1,220 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
+package sched.app.ui
+
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import sched.app.presentation.Texts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import sched.app.presentation.Feedback
+
+/**
+ * Every raised or filled area in the app is one of these roles. A role decides colour, content colour, shape and height
+ * together, so a screen says what a thing IS ("a floating thing", "a sheet") and never how it looks. Heights are the
+ * Material 3 levels: overlay 3 dp, sheet 1 dp, everything else flat.
+ */
+enum class Role {
+    /** A bottom sheet that sits behind the toolbar. */
+    Sheet,
+    /** A panel laid over the screen: the month, dialogs. */
+    Overlay,
+    /** A row inside a group of rows. */
+    Group,
+    /** A warm pill: something needs attention. */
+    Attention,
+    /** A problem inside a sheet. */
+    Warning,
+    /** A solid tile in the main colour. */
+    Accent,
+    /** An ordinary block on the timeline. */
+    Block,
+    /** The block that is happening now. */
+    BlockNow,
+    /** The block the open form belongs to. */
+    BlockOpen,
+}
+
+object Elevation {
+    val Flat: Dp = 0.dp
+    val Sheet: Dp = 1.dp
+    val Overlay: Dp = 3.dp
+}
+
+/** The container colour of a role. Anything that has to be drawn by a stock component (a modal sheet, a dialog, a field) asks here. */
+@Composable
+fun Role.container(): Color = look().container
+
+private data class Look(val container: Color, val content: Color, val height: Dp)
+
+@Composable
+private fun Role.look(): Look {
+    val cs = MaterialTheme.colorScheme
+    return when (this) {
+        Role.Sheet -> Look(cs.surfaceContainerLow, cs.onSurface, Elevation.Sheet)
+        Role.Overlay -> Look(cs.surfaceContainerHigh, cs.onSurface, Elevation.Overlay)
+        Role.Group -> Look(cs.surfaceContainer, cs.onSurface, Elevation.Flat)
+        Role.Attention -> Look(cs.tertiaryContainer, cs.onTertiaryContainer, Elevation.Flat)
+        Role.Warning -> Look(cs.errorContainer, cs.onErrorContainer, Elevation.Flat)
+        Role.Accent -> Look(cs.primary, cs.onPrimary, Elevation.Flat)
+        Role.Block -> Look(cs.surfaceContainerHigh, cs.onSurface, Elevation.Flat)
+        Role.BlockNow -> Look(cs.primaryContainer, cs.onPrimaryContainer, Elevation.Flat)
+        Role.BlockOpen -> Look(cs.primary, cs.onPrimary, Elevation.Flat)
+    }
+}
+
+@Composable
+private fun Role.defaultShape(): Shape = when (this) {
+    Role.Sheet -> sheetTopShape()
+    Role.Overlay, Role.Accent -> MaterialTheme.shapes.extraLarge
+    else -> MaterialTheme.shapes.large
+}
+
+/**
+ * The one surface. Colour changes settle instead of snapping (a block turning solid when its form opens, say).
+ * With [onClick] it is tappable and gets the theme's ripple.
+ */
+@Composable
+fun AppSurface(
+    role: Role,
+    modifier: Modifier = Modifier,
+    shape: Shape = role.defaultShape(),
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val look = role.look()
+    val container = settle(look.container)
+    val ink = settle(look.content)
+    if (onClick != null) Surface(onClick = onClick, modifier = modifier, shape = shape, color = container, contentColor = ink, shadowElevation = look.height, content = content)
+    else Surface(modifier = modifier, shape = shape, color = container, contentColor = ink, shadowElevation = look.height, content = content)
+}
+
+/** The bar of a non-modal sheet: drag it down to close, or use its action. Same handle the modal sheets have. */
+@Composable
+fun SheetHandle(onDismiss: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().pointerInput(Unit) {
+            var dragged = 0f
+            detectVerticalDragGestures(onDragStart = { dragged = 0f }, onDragEnd = { if (dragged > DRAG_CLOSE_PX) onDismiss() }, onVerticalDrag = { _, dy -> dragged += dy })
+        },
+        contentAlignment = Alignment.Center,
+    ) { BottomSheetDefaults.DragHandle(Modifier.semantics { contentDescription = Texts.CLOSE; onClick(Texts.CLOSE) { onDismiss(); true } }) }
+}
+
+private const val DRAG_CLOSE_PX = 48f
+
+/** A sheet that sits over the screen without dimming it. Its height eases when its content changes. */
+@Composable
+fun AppSheet(modifier: Modifier = Modifier, bottom: Dp = Space.Xl, ime: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    AppSurface(Role.Sheet, modifier.fillMaxWidth().then(if (ime) Modifier.imePadding() else Modifier)) {
+        Column(Modifier.settleSize()) {
+            SheetHandle(LocalBack.current)
+            SheetBody(bottom = bottom, content = content)
+        }
+    }
+}
+
+/** A panel laid over the screen under its top bar (the month): the scrim behind it, a tap on the scrim or Back closes it. */
+@Composable
+fun AppOverlay(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(modifier.fillMaxSize().scrim(LocalBack.current)) {
+        AppSurface(
+            Role.Overlay,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = Space.S, start = Space.L, end = Space.L).fillMaxWidth().absorbTaps(),
+            content = content,
+        )
+    }
+}
+
+/** Dialogs take the overlay role's colour, so they match the month and every other panel laid over the screen. */
+@Composable
+fun AppDialog(title: String, onDismiss: () -> Unit, confirm: @Composable () -> Unit, cancel: @Composable () -> Unit, content: @Composable () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text(title) }, text = content, confirmButton = confirm, dismissButton = cancel,
+        containerColor = Role.Overlay.container(),
+    )
+}
+
+@Composable
+fun AppDatePickerDialog(onDismiss: () -> Unit, confirm: @Composable () -> Unit, cancel: @Composable () -> Unit, content: @Composable () -> Unit) {
+    DatePickerDialog(onDismissRequest = onDismiss, confirmButton = confirm, dismissButton = cancel, colors = DatePickerDefaults.colors(containerColor = Role.Overlay.container())) { content() }
+}
+
+// ---------------------------------------------------------------------- sheets and messages
+
+/** Top-rounded sheet shape shared by modal and capture sheets. */
+@Composable
+fun sheetTopShape(): Shape {
+    val big = MaterialTheme.shapes.extraLarge
+    return RoundedCornerShape(
+        topStart = big.topStart,
+        topEnd = big.topEnd,
+        bottomStart = CornerSize(0.dp),
+        bottomEnd = CornerSize(0.dp),
+    )
+}
+
+/** The padded, spaced column every sheet body uses, so spacing is decided once. */
+@Composable
+fun SheetBody(bottom: Dp = Space.Xl, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Column(modifier.padding(start = Space.Xl, end = Space.Xl, bottom = bottom), verticalArrangement = Arrangement.spacedBy(Space.S), content = content)
+
+/** Shared modal bottom sheet so EditMore and Import match Capture sheets identically. */
+@Composable
+fun ModalSheet(content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = LocalBack.current,
+        shape = sheetTopShape(),
+        containerColor = Role.Sheet.container(),
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+    ) {
+        SheetBody(content = content)
+    }
+}
+
+// ---------------------------------------------------------------------- pills
+
+/** "Needs attention": a warm pill, so a problem reads at a glance without turning red. */
+@Composable fun AttentionPill(t: String) =
+    AppSurface(Role.Attention) {
+        Text(t, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = Space.L, vertical = Space.S), maxLines = 1)
+    }
+
+/** A problem shown inside a sheet. */
+@Composable fun WarningBox(t: String) =
+    AppSurface(Role.Warning, Modifier.fillMaxWidth()) {
+        Text(t, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = Space.L, vertical = Space.M))
+    }
+
+/**
+ * The one short message, in the app and in the capture bar: Material's own snackbar (its colours, shape and elevation), a line
+ * of text and, when the message has one, a single action. Timing and coming and going belong to the caller.
+ */
+@Composable
+fun FeedbackPill(feedback: Feedback, onAction: () -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberHaptics()
+    Snackbar(
+        modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        action = feedback.actionLabel?.let { label -> { AppTextButton(onClick = { haptics.committed(); onAction() }) { Text(label) } } },
+    ) { Text(feedback.text, maxLines = 2) }
+}

@@ -366,13 +366,6 @@ END:VCALENDAR"""
         val off = Assistant(svc, Parser(), FixedClock(NOW), setup = SetupCheck(Phone(notifications = false)))
         check2(off.submit("buy milk tomorrow", Panel.None)!!.feedback?.action !is FeedbackAction.Fix, "task")
     }
-    check("ui: no screen uses a raw Material button, so every button has the same press states") {
-        val dir = listOf("app/src/main/kotlin/sched/app/ui", "src/main/kotlin/sched/app/ui").map(::File).first { it.isDirectory }
-        val raw = Regex("""(?<![\w.])(IconButton|FilledTonalIconButton|TextButton|OutlinedButton|FilledIconButton)\(""")
-        val offenders = dir.listFiles { f -> f.name.endsWith(".kt") && f.name != "Parts.kt" }!!
-            .filter { raw.containsMatchIn(it.readText()) }.map { it.name }
-        check2(offenders.isEmpty(), "raw buttons in: $offenders")
-    }
     check("assistant: a spoken correction replaces the last creation, once") {
         val (repo, _, a) = env()
         a.submit("Dentist appointment tomorrow at 3pm", Panel.None)
@@ -544,6 +537,77 @@ END:VCALENDAR"""
         if (files.isEmpty()) { println("      (skipped: run from the project root)"); return@check }
         val broken = files.flatMap { (f, src) -> src.lines().mapIndexedNotNull { i, l -> if (literal.containsMatchIn(l)) "$f:${i + 1}: ${l.trim().take(80)}" else null } }.distinct()
         check2(broken.isEmpty(), broken.joinToString("\n        "))
+    }
+
+    // ---- the kit: screens say what a thing is, only the kit decides how it looks, moves and responds
+    check("kit: no screen styles, sizes, animates or handles taps by itself") {
+        val kit = setOf("Theme.kt", "Glyphs.kt")
+        val banned = listOf(
+            Regex("""\bSurface\("""), Regex("""shadowElevation|tonalElevation"""), Regex("""FloatingActionButton|FloatingToolbar"""),
+            Regex("""AnimatedVisibility|AnimatedContent|animate\w*AsState|animateContentSize"""),
+            Regex("""\bAlertDialog\b|\bDatePickerDialog\b|\bModalBottomSheet\b"""),
+            Regex("""\bTextField\(|\bOutlinedTextField\("""),
+            Regex("""\bclickable\b|indication\s*="""), Regex("""performHapticFeedback|HapticFeedbackType"""),
+            Regex("""\.alpha\(|alpha\s*=\s*[0-9]|\.copy\(alpha"""), Regex("""Color\(0x|Color\.(Black|White|Red|Green|Blue|Gray)\b"""),
+            Regex("""RoundedCornerShape\(|CircleShape|CutCornerShape"""),
+            Regex("""semantics \{ contentDescription"""),
+            Regex("""(?<![\w.])(IconButton|FilledTonalIconButton|TextButton|OutlinedButton|FilledIconButton|Button|FilledTonalButton|ToggleButton)\("""),  // every button has the same press states
+            Regex("""BackHandler"""),            // Back is listened for once, in KitNav
+            Regex("""Texts\.CLOSE"""),           // sheets close by swipe, scrim and Back, not by a button of their own
+        )
+        // A number with a unit is only allowed where it is given a name: `val GUTTER = 64.dp`. Zero is not a size.
+        val unit = Regex("""(?<![\w.])\d+(\.\d+)?f?\.(dp|sp)\b""")
+        val named = Regex("""^\s*(private |internal )?(const )?val \w+(: \w+)? = [0-9.]+f?\.(dp|sp)\s*(//.*)?$""")
+        val all = sources("app/src/main/kotlin/sched/app/ui")
+        if (all.isEmpty()) { println("      (skipped: run from the project root)"); return@check }
+        fun name(f: String) = java.io.File(f).name
+        val broken = all.flatMap { (f, src) -> src.lines().mapIndexedNotNull { i, l ->
+            val code = l.trimStart()
+            val skip = code.startsWith("import ") || code.startsWith("//") || code.startsWith("*") || code.startsWith("/**")
+            val styled = !name(f).startsWith("Kit") && name(f) !in kit && banned.any { it.containsMatchIn(l) }
+            val loose = name(f) !in setOf("KitTokens.kt", "Glyphs.kt") && unit.containsMatchIn(l.replace(Regex("""\b0\.dp"""), "")) && !named.matches(l)
+            if (!skip && (styled || loose)) "${name(f)}:${i + 1}: ${l.trim().take(90)}" else null } }
+        check2(broken.isEmpty(), "use a token or a role from the kit, or give the number a name:\n        " + broken.joinToString("\n        "))
+    }
+
+    check("proposal: only one that removes something is the red one") {
+        val it0 = Item(id = 1, kind = Kind.TASK, title = "A", start = NOW)
+        check2(Proposal("x", listOf(Change(it0, null)), true).destroys, "a delete is red")
+        check2(!Proposal("x", listOf(Change(null, it0)), true).destroys && !Proposal("x", listOf(Change(it0, it0.copy(title = "B"))), true).destroys, "adding and changing are not")
+    }
+
+    check("form guard: a changed form that is closed any way but a button comes back on request") {
+        val g = FormGuard()
+        val occ0 = occ("Dentist", 15, 0, 16, 0)
+        val first = EventDraft.blank(NOW, Duration.ofMinutes(30))
+        val edited = first.withTitle("Gym")
+        val form = Panel.Edit(occ0)
+        g.changed(null); check2(g.leaving(form, Panel.None) == null, "nothing changed, nothing to say")
+        g.changed(edited)
+        val msg = g.leaving(form, Panel.None)
+        check2(msg != null && msg.action is FeedbackAction.Restore, "changes are offered back")
+        eq(msg!!.text, Texts.DISCARDED); eq(msg.actionLabel, Texts.RESTORE)
+        check2(g.leaving(form, Panel.None) == null, "said once")
+        val panel = g.restore(msg.action as FeedbackAction.Restore)
+        eq(panel, form); eq(g.takeRestored(), edited); eq(g.takeRestored(), null)
+        g.changed(edited); g.settled(); check2(g.leaving(form, Panel.None) == null, "a button ended it: no message")
+        g.changed(edited); check2(g.leaving(Panel.Typing, Panel.None) == null, "only forms are guarded")
+        g.changed(edited); check2(g.leaving(form, form) == null, "the same form is not leaving")
+        g.restore(Feedback.discarded(form, edited).action as FeedbackAction.Restore); g.leaving(form, Panel.None)
+        eq(g.takeRestored(), null, "a form that never asked does not leave a stale draft behind")
+        check2(Panel.Edit(occ0).isForm && Panel.New(NOW).isForm && !Panel.Typing.isForm && !Panel.None.isForm, "which panels are forms")
+    }
+
+    check("back: closes what is on top, one layer at a time, then lets the phone have it") {
+        val base = UiState()
+        eq(Back.top(base, importing = false), null, "nothing open: the phone's")
+        val settings = base.copy(screen = Screen.Settings)
+        eq(Back.top(settings, false), Layer.Settings)
+        eq(Back.top(settings.copy(panel = Panel.Typing), false), Layer.Panel, "a sheet over Settings closes before Settings")
+        eq(Back.top(base.copy(monthOpen = true, panel = Panel.Typing), false), Layer.Month, "the month is over a sheet")
+        eq(Back.top(settings, importing = true), Layer.Import, "the import sheet is on top of Settings")
+        val g = FormGuard(); val draft = EventDraft.blank(NOW, Duration.ofMinutes(30)).withTitle("Gym")
+        g.changed(draft); eq(g.held(), draft, "a form drawn again keeps what it held"); g.settled(); eq(g.held(), null)
     }
 
     check("anchor: snapshot starts at the anchor day and month load counts per day") {

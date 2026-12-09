@@ -14,7 +14,7 @@ Offline, voice-controlled scheduler for people with ADHD. Kotlin, Jetpack Compos
 | data | `app/.../data` – Room | yes | no |
 | ui | `app/.../ui` – thin `MainViewModel`, Compose screens, shared parts | yes | no |
 
-Rules: decisions live in presentation/core; `MainViewModel` only owns threads, the hold gesture and state. All copy is in `Texts`. Choices (repeat, reminder lead time, duration, gap) are enums implementing `Labeled`, drawn by one generic `ConnectedGroup`. Sheets share `SheetBody`, `ActionRow`, `SegmentedList`, `ListRow`.
+Rules: decisions live in presentation/core; `MainViewModel` only owns threads, the hold gesture and state. All copy is in `Texts`. Choices (repeat, reminder lead time, duration, gap) are enums implementing `Labeled`, drawn by one generic `ConnectedGroup`. Sheets share `SheetBody`, `ActionRow`, `AppGroup`, `Section`, `ListRow`.
 
 ## Checks
 

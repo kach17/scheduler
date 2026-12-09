@@ -24,17 +24,17 @@ fun TimeStepsDialog(titles: List<String>, initial: (step: Int, picked: List<Loca
         val from = initial(step, picked.toList())
         val state = rememberTimePickerState(from.hour, from.minute, is24Hour = Fmt.use24Hour())
         val last = step == titles.lastIndex
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(titles[step]) },
-            text = { TimePicker(state = state) },
-            confirmButton = {
+        AppDialog(
+            title = titles[step],
+            onDismiss = onDismiss,
+            content = { TimePicker(state = state) },
+            confirm = {
                 AppTextButton(onClick = {
                     picked.add(LocalTime.of(state.hour, state.minute))
                     if (last) onDone(picked.toList())
                 }) { Text(if (last) Texts.DONE else Texts.NEXT) }
             },
-            dismissButton = { AppTextButton(onClick = onDismiss) { Text(Texts.CANCEL) } },
+            cancel = { AppTextButton(onClick = onDismiss) { Text(Texts.CANCEL) } },
         )
     }
 }
@@ -43,13 +43,13 @@ fun TimeStepsDialog(titles: List<String>, initial: (step: Int, picked: List<Loca
 @Composable
 fun DatePickDialog(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
     val state = rememberDatePickerState(initialSelectedDateMillis = initial.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
+    AppDatePickerDialog(
+        onDismiss = onDismiss,
+        confirm = {
             AppTextButton(onClick = {
                 state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
             }) { Text(Texts.DONE) }
         },
-        dismissButton = { AppTextButton(onClick = onDismiss) { Text(Texts.CANCEL) } },
+        cancel = { AppTextButton(onClick = onDismiss) { Text(Texts.CANCEL) } },
     ) { DatePicker(state = state) }
 }

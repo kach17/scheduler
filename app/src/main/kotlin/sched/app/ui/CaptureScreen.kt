@@ -2,24 +2,14 @@
 
 package sched.app.ui
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 import sched.app.presentation.CaptureState
 import sched.app.presentation.Feedback
 import sched.app.presentation.FeedbackAction
@@ -45,39 +35,29 @@ fun CaptureScreen(
         else -> null
     }
     val leading: (@Composable RowScope.() -> Unit)? = if (state is CaptureState.Listening) {
-        { AppIconButton(onClick = onKeyboard, modifier = Modifier.semantics { contentDescription = Texts.TYPE }) { KeyboardGlyph(cs.onPrimaryContainer) } }
+        { AppIconButton(onClick = onKeyboard, label = Texts.TYPE) { KeyboardGlyph() } }
     } else null
     val trailing: (@Composable RowScope.() -> Unit)? =
-        if (state is CaptureState.Listening) { { LoadingIndicator(modifier = Modifier.size(44.dp).padding(end = 10.dp), color = cs.primary) } } else null
-    Box(
-        Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onOutside),
-    ) {
-        val spot = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(start = 16.dp, end = 16.dp, bottom = 28.dp).fillMaxWidth()
-        if (message != null) {
-            // Saved or answered: the same message pill the app shows, where the bar was.
-            FeedbackPill(message, onAction = onUndo, modifier = spot)
-            return@Box
-        }
-        HorizontalFloatingToolbar(
-            expanded = true,
-            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
-            leadingContent = leading,
-            trailingContent = trailing,
-            modifier = spot
-                // Taps on the bar itself are the bar's, not a dismiss: the scrim behind only reacts above it.
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
-        ) {
-            when (state) {
-                is CaptureState.Typing -> TypedField(state.note, onTyped)
-                else -> {
-                    val (text, quiet) = (state as? CaptureState.Listening)?.let { (it.heard.ifBlank { it.prompt ?: Texts.LISTENING }) to it.heard.isBlank() } ?: ("" to false)
-                    Text(
-                        text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (quiet) cs.onSurfaceVariant else cs.onPrimaryContainer,
-                        maxLines = 2,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                    )
+        if (state is CaptureState.Listening) { { LoadingIndicator(modifier = Modifier.size(Measure.Indicator).padding(end = Space.S), color = cs.primary) } } else null
+    Box(Modifier.fillMaxSize().scrim(onOutside)) {
+        val spot = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(start = Space.L, end = Space.L, bottom = Space.Xl).fillMaxWidth()
+        // Saved or answered: the same message pill the app shows, where the bar was.
+        AppearWith(message, spot) { FeedbackPill(it, onAction = onUndo) }
+        Appear(message == null, spot) {
+            // Taps on the bar itself are the bar's, not a dismiss: the scrim behind only reacts above it.
+            FloatingBar(modifier = Modifier.fillMaxWidth().absorbTaps(), leading = leading, trailing = trailing) {
+                when (state) {
+                    is CaptureState.Typing -> TypedField(state.note, onTyped)
+                    else -> {
+                        val (text, quiet) = (state as? CaptureState.Listening)?.let { (it.heard.ifBlank { it.prompt ?: Texts.LISTENING }) to it.heard.isBlank() } ?: ("" to false)
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (quiet) cs.onSurfaceVariant else cs.onPrimaryContainer,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f).padding(horizontal = Space.S).semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                 }
             }
         }
@@ -88,19 +68,8 @@ fun CaptureScreen(
 @Composable
 private fun RowScope.TypedField(note: String?, onTyped: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    TextField(
-        value = text,
-        onValueChange = { text = it },
-        placeholder = { Text(note ?: Texts.TYPE_IT) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) onTyped(text.trim()) }),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-        ),
-        modifier = Modifier.weight(1f).focusRequester(focus),
+    AppTextField(
+        value = text, onValueChange = { text = it }, field = Field.Bare, placeholder = note ?: Texts.TYPE_IT,
+        onImeAction = { if (text.isNotBlank()) onTyped(text.trim()) }, autoFocus = true, modifier = Modifier.weight(1f),
     )
 }

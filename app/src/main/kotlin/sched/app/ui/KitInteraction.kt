@@ -1,0 +1,74 @@
+package sched.app.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role as SemanticsRole
+import androidx.compose.ui.unit.dp
+
+/**
+ * How things respond to a finger. A screen never builds its own click handling: a tappable thing is [tappable]
+ * (ripple in its own shape, at least 48 dp), the empty area behind a panel is [scrim], and what sits on the panel
+ * is [absorbTaps]. Disabled and past things are dimmed by [Dim], never by a number.
+ */
+
+@Composable
+fun Modifier.tappable(onClick: () -> Unit, shape: Shape = MaterialTheme.shapes.medium, label: String? = null, minTouch: Boolean = true): Modifier =
+    (if (minTouch) defaultMinSize(minHeight = Measure.Touch) else this)
+        .clip(shape)
+        .clickable(role = SemanticsRole.Button, onClickLabel = label, onClick = onClick)
+
+/** The empty area behind a panel: a tap closes the panel. No ripple, no role: it is not a control. */
+@Composable
+fun Modifier.scrim(onDismiss: () -> Unit): Modifier =
+    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+
+/** Taps on a panel are the panel's own: they do not fall through to the scrim behind it. */
+@Composable
+fun Modifier.absorbTaps(): Modifier =
+    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+
+/** The few strengths of "less there". */
+enum class Dim(val level: Float) { None(1f), Past(0.55f), Off(0.38f) }
+
+fun Modifier.dimmed(dim: Dim): Modifier = if (dim == Dim.None) this else alpha(dim.level)
+
+/** Fixed strengths for tints drawn from a colour, so no screen picks its own opacity. */
+object Emphasis {
+    const val Secondary = 0.8f
+    const val Progress = 0.16f
+    const val PastVeil = 0.62f
+    const val NightTop = 0.14f
+    const val NightBottom = 0.02f
+    const val ListeningVeil = 0.82f
+}
+
+fun Color.tint(strength: Float): Color = copy(alpha = strength)
+
+/**
+ * The few moments that tick: the hold begins, the hold ends and sends, and something is committed (Save, Mark done, Undo).
+ * One place decides which, so every screen feels the same.
+ */
+class Haptics(private val out: HapticFeedback) {
+    fun holdStarted() = out.performHapticFeedback(HapticFeedbackType.LongPress)
+    fun sent() = out.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    fun cancelled() = out.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    fun committed() = out.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+}
+
+@Composable
+fun rememberHaptics(): Haptics {
+    val out = LocalHapticFeedback.current
+    return remember(out) { Haptics(out) }
+}

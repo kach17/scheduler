@@ -3,128 +3,93 @@
 package sched.app.ui
 
 import sched.core.Fmt
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import sched.app.presentation.*
 import sched.app.logic.ContinuousLayout
-import sched.core.Kind
 import sched.core.MissedAction
 import sched.core.Occurrence
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-/** Height of the floating toolbar zone that capture sheets leave free at the bottom. */
-private val TOOLBAR_ZONE = 112.dp
 /** Lists in a sheet scroll past three and a half rows; the half row shows there is more. */
-private val LIST_MAX = 204.dp
-private const val DRAG_CLOSE_PX = 48f
+private val LIST_MAX = Measure.Row * 3.5f
 
 /**
  * Every panel is a bottom sheet. Edit and its more-options sheet are modal. The rest are not: they sit behind the
  * floating toolbar, because answering "yes" or "no" means holding the mic.
  */
+/** [reserve] is how much of the bottom the toolbar takes: the sheets that sit behind it leave that much free. */
 @Composable
-fun PanelHost(vm: MainViewModel, panel: Panel, today: LocalDate, onFix: (SetupFix) -> Unit, modifier: Modifier = Modifier) {
-    when (panel) {
-        Panel.None -> {}
-        // The form is a sheet without a dimming layer, so the item being edited stays visible and highlighted behind it.
-        is Panel.Edit -> CaptureSheet(modifier, 16.dp, true, vm::dismiss) { EventForm(vm, today, panel.occ, null) }
-        is Panel.New -> CaptureSheet(modifier, 16.dp, true, vm::dismiss) { EventForm(vm, today, null, panel.start) }
-        is Panel.EditMore -> ModalSheet(onDismiss = vm::dismiss) { EditMoreContent(vm, panel.occ) }
-        else -> CaptureSheet(modifier, if (panel is Panel.Typing) 16.dp else TOOLBAR_ZONE, panel is Panel.Typing, vm::dismiss) { CaptureContent(vm, panel, onFix) }
-    }
-}
-
-@Composable
-private fun CaptureSheet(modifier: Modifier, bottom: Dp, ime: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier.fillMaxWidth().then(if (ime) Modifier.imePadding() else Modifier),
-        shape = sheetTopShape(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = 6.dp,
-    ) {
-        Column {
-            // The handle works like the modal sheets': drag it down to close.
-            Box(
-                Modifier.fillMaxWidth().pointerInput(Unit) {
-                    var dragged = 0f
-                    detectVerticalDragGestures(onDragStart = { dragged = 0f }, onDragEnd = { if (dragged > DRAG_CLOSE_PX) onDismiss() }, onVerticalDrag = { _, dy -> dragged += dy })
-                },
-                contentAlignment = Alignment.Center,
-            ) { BottomSheetDefaults.DragHandle(Modifier.semantics { contentDescription = Texts.CLOSE; onClick(Texts.CLOSE) { onDismiss(); true } }) }
-            SheetBody(bottom = bottom, content = content)
+fun PanelHost(vm: MainViewModel, panel: Panel, today: LocalDate, reserve: Dp, modifier: Modifier = Modifier) {
+    // The form is a sheet without a dimming layer, so the item being edited stays visible and highlighted behind it.
+    // Every sheet comes and goes the same way (Appear), and a sheet that changes content eases to its new height.
+    AppearWith(panel.takeIf { it !is Panel.None && it !is Panel.EditMore }, modifier) { p ->
+        when (p) {
+            is Panel.Edit -> AppSheet(bottom = Space.L, ime = true) { EventForm(vm, today, p.occ, null) }
+            is Panel.New -> AppSheet(bottom = Space.L, ime = true) { EventForm(vm, today, null, p.start) }
+            else -> AppSheet(bottom = if (p is Panel.Typing) Space.L else reserve + Space.S, ime = p is Panel.Typing) { CaptureContent(vm, p) }
         }
     }
+    if (panel is Panel.EditMore) ModalSheet { EditMoreContent(vm, panel.occ) }
 }
 
 @Composable
-private fun ColumnScope.CaptureContent(vm: MainViewModel, panel: Panel, onFix: (SetupFix) -> Unit) {
+private fun ColumnScope.CaptureContent(vm: MainViewModel, panel: Panel) {
     when (panel) {
         Panel.Typing -> TypingBox(vm)
         is Panel.Ask -> {
-            SheetTitle(panel.pending.question)
+            ScreenTitle(panel.pending.question)
         }
         is Panel.Propose -> {
-            SheetTitle(panel.proposal.summary)
+            ScreenTitle(panel.proposal.summary)
             panel.proposal.notes.forEach { SheetText(it) }
-            panel.proposal.warnings.forEach { Warning(it) }
-            ActionRow(Act(Texts.CONFIRM, vm::confirm, 3f, primary = true), Act(Texts.NOT_NOW, vm::dismiss, 2f))
+            panel.proposal.warnings.forEach { WarningBox(it) }
+            ActionRow(
+                if (panel.proposal.destroys) Act(Texts.DELETE, vm::confirm, 3f, Tone.DangerStrong) else Act(Texts.CONFIRM, vm::confirm, 3f, Tone.Main),
+                Act(Texts.NOT_NOW, vm::dismiss, 2f),
+            )
         }
         is Panel.Choose -> {
-            SheetTitle(Texts.WHICH_ONE)
-            Spacer(Modifier.height(8.dp))
+            ScreenTitle(Texts.WHICH_ONE)
             ScrollingRows {
-                SegmentedList(panel.ambiguous.candidates) { item, first, last ->
-                    ListRow(item.title, first, last, onClick = { vm.pick(item) }, trailing = item.start?.let { { TrailingText(Fmt.time(it)) } })
+                AppGroup(panel.ambiguous.candidates) { item, slot ->
+                    ListRow(item.title, slot, onClick = { vm.pick(item) }, trailing = item.start?.let { { TrailingText(Fmt.time(it)) } })
                 }
             }
         }
         is Panel.Info -> {
-            SheetTitle(panel.title)
-            Spacer(Modifier.height(8.dp))
+            ScreenTitle(panel.title)
             ScrollingRows {
-                SegmentedList(panel.rows) { r, first, last ->
-                    ListRow(r.text, first, last, trailing = r.time?.let { { TrailingText(it) } })
+                AppGroup(panel.rows) { r, slot ->
+                    ListRow(r.text, slot, trailing = r.time?.let { { TrailingText(it) } })
                 }
             }
-            ActionRow(Act(Texts.CLOSE, vm::dismiss))
         }
         is Panel.NoSlot -> {
-            SheetTitle(Texts.NO_SLOT_TITLE)
+            ScreenTitle(Texts.NO_SLOT_TITLE)
             SheetText(panel.reason)
-            if (panel.canExtend) ActionRow(Act(Texts.LOOK_FURTHER, vm::extendSearch, 3f, primary = true), Act(Texts.CLOSE, vm::dismiss, 2f))
-            else ActionRow(Act(Texts.CLOSE, vm::dismiss))
+            if (panel.canExtend) ActionRow(Act(Texts.LOOK_FURTHER, vm::extendSearch, tone = Tone.Main))
         }
         is Panel.Missed -> {
-            SheetTitle(Texts.MISSED_TITLE)
-            Spacer(Modifier.height(8.dp))
-            ScrollingRows { SegmentedList(panel.items) { item, first, last -> ListRow(item.title, first, last, onClick = { vm.openMissedOne(item) }) } }
+            ScreenTitle(Texts.MISSED_TITLE)
+            ScrollingRows { AppGroup(panel.items) { item, slot -> ListRow(item.title, slot, onClick = { vm.openMissedOne(item) }) } }
         }
         is Panel.MissedOne -> {
             val item = panel.item
-            SheetTitle(item.title)
+            ScreenTitle(item.title)
             SheetText(Texts.MISSED_BODY)
             ActionRow(
-                Act(Texts.NEW_TIME, { vm.resolveMissed(item, MissedAction.RESCHEDULE) }, 38f, primary = true),
+                Act(Texts.NEW_TIME, { vm.resolveMissed(item, MissedAction.RESCHEDULE) }, 38f, tone = Tone.Main),
                 Act(Texts.LET_IT_GO, { vm.resolveMissed(item, MissedAction.SKIP) }, 34f),
                 Act(Texts.KEEP, { vm.resolveMissed(item, MissedAction.LEAVE_PENDING) }, 28f),
             )
@@ -137,12 +102,6 @@ private fun ColumnScope.CaptureContent(vm: MainViewModel, panel: Panel, onFix: (
 private fun ScrollingRows(content: @Composable () -> Unit) =
     Box(Modifier.heightIn(max = LIST_MAX).verticalScroll(rememberScrollState())) { content() }
 
-@Composable
-private fun Warning(text: String) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.fillMaxWidth()) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-    }
-}
 
 // ---------------------------------------------------------------------- modal sheets (EditMore, Import)
 
@@ -155,38 +114,36 @@ private enum class Picker { DATE, TIME }
 @Composable
 private fun EventForm(vm: MainViewModel, today: LocalDate, occ: Occurrence?, newStart: LocalDateTime?) {
     val first = remember(occ, newStart) { if (occ != null) vm.draftFor(occ) else vm.draftAt(newStart!!) }
-    var draft by remember(first) { mutableStateOf(first) }
-    var picker by remember { mutableStateOf<Picker?>(null) }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(first) { if (occ == null) focus.requestFocus() }
+    var draft by remember(first) { mutableStateOf(vm.takeRestored() ?: vm.heldDraft() ?: first) }
+    var picker by rememberSaveable { mutableStateOf<Picker?>(null) }
     val item = occ?.item
     val repeating = item?.recurrence != null          // a repeating item keeps its first day: only the time of day can change here
     val dateChanged = draft.date != first.date
     val timeChanged = draft.start != first.start || draft.end != first.end
     val changed = draft != first
+    // The host is told what the form holds, so closing it any way but a button can offer to bring the changes back.
+    LaunchedEffect(draft) { vm.formChanged(if (draft != first) draft else null) }
     fun submit() { if (item != null) vm.saveEdit(item, draft) else if (draft.canSave) vm.addNew(draft) }
 
-    OutlinedTextField(
-        value = draft.title, onValueChange = { draft = draft.withTitle(it) },
-        label = { Text(Texts.TITLE_FIELD) }, singleLine = true, shape = MaterialTheme.shapes.large,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { submit() }),
-        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-    )
     val rows: List<Picker?> = buildList { if (!repeating) add(Picker.DATE); add(Picker.TIME); if (item != null) add(null) }
-    SegmentedList(rows) { row, isFirst, isLast ->
-        when (row) {
-            Picker.DATE -> ListRow(Texts.DATE_ROW, isFirst, isLast, onClick = { picker = Picker.DATE },
-                trailing = { Row(verticalAlignment = Alignment.CenterVertically) { TrailingText(ContinuousLayout.title(draft.date, today), dateChanged); Spacer(Modifier.width(8.dp)); ChevronGlyph(MaterialTheme.colorScheme.onSurfaceVariant) } })
-            Picker.TIME -> ListRow(Texts.TIME_ROW, isFirst, isLast, onClick = { picker = Picker.TIME },
-                trailing = { Row(verticalAlignment = Alignment.CenterVertically) { TrailingText(draft.timeText, timeChanged); Spacer(Modifier.width(8.dp)); ChevronGlyph(MaterialTheme.colorScheme.onSurfaceVariant) } })
-            null -> ListRow(Texts.MORE_OPTIONS, isFirst, isLast, onClick = { vm.openEditMore(occ!!) },
-                trailing = { ChevronGlyph(MaterialTheme.colorScheme.onSurfaceVariant) })
+    // The title and the rows under it are one group: one container colour, small gaps, corners by position.
+    AppGroup(rows.size + 1) { i, slot ->
+        if (i == 0) AppTextField(
+            value = draft.title, onValueChange = { draft = draft.withTitle(it) }, field = Field.Grouped, label = Texts.TITLE_FIELD,
+            onImeAction = ::submit, autoFocus = occ == null, shape = groupShape(slot), modifier = Modifier.fillMaxWidth(),
+        ) else when (rows[i - 1]) {
+            Picker.DATE -> ListRow(Texts.DATE_ROW, slot, onClick = { picker = Picker.DATE },
+                trailing = { RowTrailing(ContinuousLayout.title(draft.date, today), dateChanged) })
+            Picker.TIME -> ListRow(Texts.TIME_ROW, slot, onClick = { picker = Picker.TIME },
+                trailing = { RowTrailing(draft.timeText, timeChanged) })
+            null -> ListRow(Texts.MORE_OPTIONS, slot, onClick = { vm.openEditMore(occ!!) },
+                trailing = { RowTrailing() })
         }
     }
     when {
-        item == null -> ActionRow(Act(Texts.CANCEL, vm::dismiss, 2f), Act(Texts.ADD, ::submit, 3f, primary = true, enabled = draft.canSave))
-        changed -> ActionRow(Act(Texts.CANCEL, vm::dismiss, 2f), Act(Texts.SAVE, ::submit, 3f, primary = true))
-        else -> ActionRow(Act(Texts.CLOSE, vm::dismiss, 2f), Act(Texts.MARK_DONE, { vm.editDone(item) }, 3f, primary = true))
+        item == null -> ActionRow(Act(Texts.CANCEL, vm::cancelForm, 2f), Act(Texts.ADD, ::submit, 3f, tone = Tone.Main, enabled = draft.canSave))
+        changed -> ActionRow(Act(Texts.CANCEL, vm::cancelForm, 2f), Act(Texts.SAVE, ::submit, 3f, tone = Tone.Main))
+        else -> ActionRow(Act(Texts.MARK_DONE, { vm.editDone(item) }, tone = Tone.Main))
     }
 
     when (picker) {
@@ -206,28 +163,25 @@ private fun EditMoreContent(vm: MainViewModel, occ: Occurrence) {
     val item = occ.item
     var repeat by remember { mutableStateOf(RepeatChoice.of(item)) }
     var remind by remember { mutableStateOf(RemindChoice.of(item)) }
-    SheetTitle(item.title.ifBlank { Texts.UNTITLED })
-    Spacer(Modifier.height(8.dp))
-    SheetLabel(Texts.REPEAT)
-    ConnectedGroup(RepeatChoice.entries, repeat, { repeat = it })
-    Spacer(Modifier.height(8.dp))
-    SheetLabel(Texts.REMIND_ME)
-    ConnectedGroup(RemindChoice.entries, remind, { remind = it })
+    ScreenTitle(item.title.ifBlank { Texts.UNTITLED })
+    Sections(gap = Space.L) {
+        Section(Texts.REPEAT) { ConnectedGroup(RepeatChoice.entries, repeat, { repeat = it }) }
+        Section(Texts.REMIND_ME) { ConnectedGroup(RemindChoice.entries, remind, { remind = it }) }
+    }
     ActionRow(
-        Act(Texts.DELETE, { vm.editDelete(item) }, weight = 2f, destructive = true),
-        Act(Texts.SAVE, { vm.saveDetails(item, repeat, remind) }, weight = 3f, primary = true),
+        Act(Texts.DELETE, { vm.editDelete(item) }, weight = 2f, tone = Tone.Danger),
+        Act(Texts.SAVE, { vm.saveDetails(item, repeat, remind) }, weight = 3f, tone = Tone.Main),
     )
 }
 
 @Composable
-fun ImportSheet(preview: ImportPreview, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    ModalSheet(onDismiss = onDismiss) {
-        SheetTitle(Texts.IMPORT_TITLE)
+fun ImportSheet(preview: ImportPreview, onConfirm: () -> Unit) {
+    val back = LocalBack.current
+    ModalSheet {
+        ScreenTitle(Texts.IMPORT_TITLE)
         SheetText(preview.fileName)
-        Spacer(Modifier.height(8.dp))
-        ListRow(Texts.newEvents(preview.fresh.size), first = true, last = true, supporting = if (preview.duplicates > 0) Texts.alreadyHere(preview.duplicates) else null)
-        if (preview.fresh.isNotEmpty()) ActionRow(Act(Texts.CANCEL, onDismiss, 2f), Act(Texts.addCount(preview.fresh.size), onConfirm, 3f, primary = true))
-        else ActionRow(Act(Texts.CANCEL, onDismiss))
+        ListRow(Texts.newEvents(preview.fresh.size), Slot.Alone, supporting = if (preview.duplicates > 0) Texts.alreadyHere(preview.duplicates) else null)
+        if (preview.fresh.isNotEmpty()) ActionRow(Act(Texts.CANCEL, back, 2f), Act(Texts.addCount(preview.fresh.size), onConfirm, 3f, tone = Tone.Main))
     }
 }
 
@@ -235,27 +189,11 @@ fun ImportSheet(preview: ImportPreview, onConfirm: () -> Unit, onDismiss: () -> 
 
 @Composable
 private fun TypingBox(vm: MainViewModel) {
-    var text by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    var text by rememberSaveable { mutableStateOf("") }
     fun send() { if (text.isNotBlank()) { vm.submit(text); text = "" } }
-    TextField(
-        value = text,
-        onValueChange = { text = it },
-        placeholder = { Text(Texts.TYPE_HINT) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-        keyboardActions = KeyboardActions(onSend = { send() }),
-        shape = MaterialTheme.shapes.large,
-        trailingIcon = {
-            AppTonalIconButton(onClick = { send() }, enabled = text.isNotBlank(), modifier = Modifier.semantics { contentDescription = Texts.SEND }) {
-                ArrowUpGlyph(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = if (text.isNotBlank()) 1f else 0.38f))
-            }
-        },
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-        ),
-        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+    AppTextField(
+        value = text, onValueChange = { text = it }, placeholder = Texts.TYPE_HINT, ime = ImeAction.Send, onImeAction = ::send, autoFocus = true,
+        trailing = { AppTonalIconButton(onClick = { send() }, label = Texts.SEND, enabled = text.isNotBlank()) { ArrowUpGlyph() } },
+        modifier = Modifier.fillMaxWidth(),
     )
 }

@@ -24,7 +24,7 @@ Offline, voice-controlled scheduler for people with ADHD. Hold the mic, say one 
 Read `ARCHITECTURE.md` first: it is short and says where each thing lives. The checks `architecture: ...` and `copy: ...` in `LogicChecks` must stay green; if one fails, the change is in the wrong place.
 - Decisions and logic: `core` / `presentation` (pure Kotlin, no Android imports).
 - `MainViewModel` stays thin: threads, hold gesture, screen state.
-- UI uses the shared parts in `ui/Parts.kt` (`ActionButton`, `ActionRow`, `ListRow`, `SegmentedList`, `TrailingText`, `ConnectedGroup`, `SheetBody`, `SheetTitle/Text/Label`). If something looks repeated, use these; do not add a parallel component.
+- UI uses the kit in `ui/Kit*.kt` (`ActionButton`, `ActionRow`, `ListRow`, `AppGroup`, `Section`, `TrailingText`, `ConnectedGroup`, `SheetBody`, `ScreenTitle`, `SheetText`; sizes and colours only from the kit (`Space`, `Measure`, `Role`, `Tone`)). If something looks repeated, use these; do not add a parallel component.
 - Colours, shapes and type come from `MaterialTheme` (dynamic colour on). **No hard-coded colours, corner radii or font sizes.** Use real Material 3 Expressive components, not look-alikes.
 
 ## Design source of truth

@@ -35,6 +35,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val speech: SpeechInput = SpeechListener(app)
     private val speaker: SpeechOutput = Speaker(app)
     private val hold = HoldToTalk()
+    private val form = FormGuard()
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
@@ -105,9 +106,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun pick(item: Item) { (_state.value.panel as? Panel.Choose)?.let { c -> run { assistant.pick(c.ambiguous, item) } } }
     fun extendSearch() = run { assistant.extendSearch() }
 
+    // ------------------------------------------------------------------ where the app is, and Back
+
+    fun openSettings() = _state.update { it.copy(screen = Screen.Settings) }
+    fun openMonth() = _state.update { it.copy(monthOpen = true) }
+    fun closeMonth() = _state.update { it.copy(monthOpen = false) }
+
+    /** True while something is open that Back should close. */
+    fun canGoBack(importing: Boolean): Boolean = Back.top(_state.value, importing) != null
+
+    /** The one Back: closes whatever is on top. */
+    fun back() {
+        when (Back.top(_state.value, _import.value != null)) {
+            Layer.Import -> cancelImport()
+            Layer.Month -> closeMonth()
+            Layer.Panel -> dismiss()
+            Layer.Settings -> _state.update { it.copy(screen = Screen.Now) }
+            null -> {}
+        }
+    }
+
+    /** Closing any way but a button: a form with changes is thrown away, and the message offers it back. */
     fun dismiss() {
+        form.leaving(_state.value.panel, Panel.None)?.let(::showFeedback)
         assistant.forget(); speech.stop(); speaker.stop(); hold.cancel()
         _state.update { it.copy(panel = Panel.None, listening = false, heard = "") }
+    }
+
+    /** The form's own Cancel button: the person chose to throw the changes away, so no message. */
+    fun cancelForm() { form.settled(); dismiss() }
+
+    /** The form tells what it holds as it changes (null = nothing changed), and asks once what to start with. */
+    fun formChanged(draft: EventDraft?) = form.changed(draft)
+    fun takeRestored(): EventDraft? = form.takeRestored()
+    fun heldDraft(): EventDraft? = form.held()
+
+    fun restore(action: FeedbackAction.Restore) {
+        val panel = form.restore(action)
+        dismissFeedback()
+        _state.update { it.copy(panel = panel) }
     }
 
     fun undo() {
@@ -179,7 +216,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ plumbing
 
-    private fun setPanel(p: Panel) = _state.update { it.copy(panel = p) }
+    private fun setPanel(p: Panel) {
+        form.leaving(_state.value.panel, p)?.let(::showFeedback)
+        _state.update { it.copy(panel = p) }
+    }
     private fun showNotice(text: String, fix: SetupFix? = null) = showFeedback(Feedback.fix(text, fix))
 
     /** One message at a time; it leaves on its own, unless a newer one has replaced it by then. */
@@ -200,6 +240,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun apply(p: Presentation, viaVoice: Boolean) {
+        form.settled()
         _state.update { it.copy(panel = p.panel, listening = false, heard = "") }
         p.feedback?.let(::showFeedback)
         // Spoken replies only after spoken commands, and only if not muted. No offline voice = stay silent; the sheet shows it all.

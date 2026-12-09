@@ -15,9 +15,13 @@ data class WidgetBlock(val label: String, val title: String, val heightDp: Float
  * Pure arithmetic, checked without Android.
  */
 object WidgetLayout {
-    const val PAD = 8f
-    const val GAP = 4f
+    /** One gap for everything: between blocks, between the last block and the mic, and from the edge to the blocks. */
+    const val GAP = 8f
+    const val PAD = GAP
     const val MIN = 52f
+    /** Text sizes, the same as the app's label and title styles; Glance cannot read the theme's type scale. */
+    const val LABEL_SP = 12f
+    const val TITLE_SP = 16f
     const val MIC = 56f
     /** A reminder or an item without length counts as this many minutes when sharing height. */
     private const val MIN_MINUTES = 15L

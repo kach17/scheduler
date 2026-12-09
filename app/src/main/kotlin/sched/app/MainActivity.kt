@@ -6,18 +6,24 @@ import android.os.Build
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.content.ContextCompat
 import sched.app.platform.SetupActions
 import sched.app.presentation.SetupFix
 import sched.app.presentation.Texts
+import sched.app.presentation.Screen
 import sched.app.ui.*
 
-private enum class Screen { FirstMic, FirstPack, FirstReminders, Now, Settings }
+/** Every screen the activity can show, in the order a person meets them. */
+private enum class Step { FirstMic, FirstPack, FirstReminders, Now, Settings }
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -33,9 +39,20 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) openFromWidget(intent)
         setContent {
             val look by vm.settings.collectAsState()
+            // Bars follow the app's own light/dark choice, which can differ from the phone's.
+            val dark = look.theme.dark(isSystemInDarkTheme())
+            DisposableEffect(dark) {
+                val bar = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
+                onDispose { }
+            }
             SchedTheme(look.theme) {
-                var screen by remember { mutableStateOf(if (prefs.firstRunDone) Screen.Now else Screen.FirstMic) }
-                fun finishFirstRun() { prefs.firstRunDone = true; screen = Screen.Now; vm.refresh() }
+                // First run is a short line of steps kept here; once it is over, Now and Settings are the ViewModel's.
+                var first by rememberSaveable { mutableStateOf<Step?>(if (prefs.firstRunDone) null else Step.FirstMic) }
+                val app by vm.state.collectAsState()
+                val importing by vm.importPreview.collectAsState()
+                val screen = first ?: if (app.screen == Screen.Settings) Step.Settings else Step.Now
+                fun finishFirstRun() { prefs.firstRunDone = true; first = null; vm.refresh() }
                 /** Exact alarms are a separate system page, so it is offered once, right after the notification prompt. */
                 fun alarmsThenFinish() {
                     if (vm.setup.reminders().fix == SetupFix.OPEN_ALARM_SETTINGS) actions.run(SetupFix.OPEN_ALARM_SETTINGS)
@@ -45,7 +62,7 @@ class MainActivity : ComponentActivity() {
 
                 // First run: the answer to the microphone prompt decides whether we also need the language-pack screen.
                 val micFirst = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
-                    screen = if (vm.voiceAvailable) Screen.FirstReminders else Screen.FirstPack
+                    first = if (vm.voiceAvailable) Step.FirstReminders else Step.FirstPack
                 }
                 // Later: the prompt comes the first time the mic is held. That press is dropped; the next one works.
                 val micLater = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -56,44 +73,44 @@ class MainActivity : ComponentActivity() {
                     if (uri != null) vm.previewImport(contentResolver, uri)
                 }
 
-                when (screen) {
-                    Screen.FirstMic -> FirstRunScreen(
-                        title = Texts.FIRST_MIC.title,
-                        body = Texts.FIRST_MIC.body,
-                        primary = Texts.FIRST_MIC.primary,
-                        onPrimary = { if (micGranted()) screen = if (vm.voiceAvailable) Screen.FirstReminders else Screen.FirstPack else { prefs.micAsked = true; micFirst.launch(Manifest.permission.RECORD_AUDIO) } },
-                    )
-                    Screen.FirstPack -> FirstRunScreen(
-                        title = Texts.FIRST_PACK.title,
-                        body = Texts.FIRST_PACK.body,
-                        primary = Texts.FIRST_PACK.primary,
-                        onPrimary = { if (vm.voiceAvailable) screen = Screen.FirstReminders else actions.run(SetupFix.OPEN_SPEECH_SETTINGS) },
-                        secondary = Texts.FIRST_PACK.secondary,
-                        onSecondary = { screen = Screen.FirstReminders },
-                    )
-                    Screen.FirstReminders -> FirstRunScreen(
-                        title = Texts.FIRST_REMINDERS.title,
-                        body = Texts.FIRST_REMINDERS.body,
-                        primary = Texts.FIRST_REMINDERS.primary,
-                        onPrimary = { prefs.notificationsAsked = true; if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else alarmsThenFinish() },
-                        secondary = Texts.FIRST_REMINDERS.secondary,
-                        onSecondary = { finishFirstRun() },
-                        bell = true,
-                    )
-                    Screen.Now -> NowScreen(
-                        vm,
+                val phone = remember {
+                    AppActions(
                         micGranted = { micGranted() },
                         requestMic = { micLater.launch(Manifest.permission.RECORD_AUDIO) },
-                        onSettings = { screen = Screen.Settings },
-                        onFix = actions::run,
+                        fix = actions::run,
+                        pickFile = { pickFile.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "*/*")) },
                     )
-                    Screen.Settings -> SettingsScreen(
-                        vm,
-                        resumes = resumes.intValue,
-                        onFix = actions::run,
-                        onBack = { screen = Screen.Now },
-                        onPickFile = { pickFile.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "*/*")) },
-                    )
+                }
+                CompositionLocalProvider(LocalActions provides phone) {
+                    BackRoot(canGoBack = first == null && vm.canGoBack(importing != null), onBack = vm::back) {
+                        ScreenSwitch(screen, depth = { it.ordinal }) { shown -> ScreenBackScope(canLeave = shown == Step.Settings) { when (shown) {
+                            Step.FirstMic -> FirstRunScreen(
+                                title = Texts.FIRST_MIC.title,
+                                body = Texts.FIRST_MIC.body,
+                                primary = Texts.FIRST_MIC.primary,
+                                onPrimary = { if (micGranted()) first = if (vm.voiceAvailable) Step.FirstReminders else Step.FirstPack else { prefs.micAsked = true; micFirst.launch(Manifest.permission.RECORD_AUDIO) } },
+                            )
+                            Step.FirstPack -> FirstRunScreen(
+                                title = Texts.FIRST_PACK.title,
+                                body = Texts.FIRST_PACK.body,
+                                primary = Texts.FIRST_PACK.primary,
+                                onPrimary = { if (vm.voiceAvailable) first = Step.FirstReminders else actions.run(SetupFix.OPEN_SPEECH_SETTINGS) },
+                                secondary = Texts.FIRST_PACK.secondary,
+                                onSecondary = { first = Step.FirstReminders },
+                            )
+                            Step.FirstReminders -> FirstRunScreen(
+                                title = Texts.FIRST_REMINDERS.title,
+                                body = Texts.FIRST_REMINDERS.body,
+                                primary = Texts.FIRST_REMINDERS.primary,
+                                onPrimary = { prefs.notificationsAsked = true; if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else alarmsThenFinish() },
+                                secondary = Texts.FIRST_REMINDERS.secondary,
+                                onSecondary = { finishFirstRun() },
+                                bell = true,
+                            )
+                            Step.Now -> NowScreen(vm)
+                            Step.Settings -> SettingsScreen(vm, resumes = resumes.intValue)
+                        } } }
+                    }
                 }
             }
         }

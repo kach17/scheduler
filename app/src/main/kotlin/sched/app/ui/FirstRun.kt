@@ -1,15 +1,10 @@
 package sched.app.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 
 /** One decision per screen. All three share this layout. */
 @Composable
@@ -17,22 +12,23 @@ fun FirstRunScreen(
     title: String, body: String, primary: String, onPrimary: () -> Unit,
     secondary: String? = null, onSecondary: () -> Unit = {}, bell: Boolean = false,
 ) {
-    val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().background(cs.surface).systemBarsPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    AppScreen {
+    Column(Modifier.fillMaxSize().padding(horizontal = Space.Xl), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.primary, shadowElevation = 6.dp, modifier = Modifier.size(120.dp)) {
-            Box(contentAlignment = Alignment.Center) { if (bell) BellGlyph(cs.onPrimary, 48.dp) else MicGlyph(cs.onPrimary, 48.dp) }
+        AppSurface(Role.Accent, Modifier.size(Measure.Hero)) {
+            Box(contentAlignment = Alignment.Center) { if (bell) BellGlyph(size = Measure.Hero / 2.5f) else MicGlyph(size = Measure.Hero / 2.5f) }
         }
-        Spacer(Modifier.height(40.dp))
-        Text(title, style = MaterialTheme.typography.headlineLarge, color = cs.onSurface, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(16.dp))
-        Text(body, style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(Space.Xxl + Space.S))
+        HeroTitle(title)
+        Spacer(Modifier.height(Space.L))
+        SheetText(body, align = TextAlign.Center)
         Spacer(Modifier.weight(1.4f))
-        ActionButton(primary, true, onPrimary, Modifier.fillMaxWidth())
+        ActionButton(primary, Tone.Main, onPrimary, Modifier.fillMaxWidth())
         if (secondary != null) {
-            Spacer(Modifier.height(8.dp))
-            ActionButton(secondary, false, onSecondary, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(Space.S))
+            ActionButton(secondary, Tone.Quiet, onSecondary, Modifier.fillMaxWidth())
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(Space.Xl))
+    }
     }
 }

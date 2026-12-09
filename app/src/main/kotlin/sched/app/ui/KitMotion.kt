@@ -1,0 +1,106 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package sched.app.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+
+/**
+ * Everything that moves takes its timing from the theme's motion scheme, so the whole app has one feel: springs that
+ * settle, never linear tweens and never a thing that appears in a single frame. Screens do not animate by themselves;
+ * they ask for one of these.
+ */
+
+/** Something that comes and goes (a pill, a chip, a sheet): it fades and slides a short way, in and out. */
+@Composable
+fun Appear(visible: Boolean, modifier: Modifier = Modifier, slide: Boolean = true, content: @Composable AnimatedVisibilityScope.() -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = visible, modifier = modifier,
+        // A panel that covers the whole screen only fades: sliding something that big across the screen is too much movement.
+        enter = fadeIn(motion.defaultEffectsSpec()) + if (slide) slideInVertically(motion.defaultSpatialSpec<IntOffset>()) { it / 6 } else EnterTransition.None,
+        exit = fadeOut(motion.fastEffectsSpec()) + if (slide) slideOutVertically(motion.fastSpatialSpec<IntOffset>()) { it / 6 } else ExitTransition.None,
+        content = content,
+    )
+}
+
+private class Held<T>(var value: T?)
+
+/** [Appear] for something that may be null: it keeps drawing the last value while it leaves, so it does not vanish mid-fade. */
+@Composable
+fun <T : Any> AppearWith(value: T?, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    val held = remember { Held<T>(null) }
+    if (value != null) held.value = value
+    Appear(value != null, modifier) { held.value?.let { content(it) } }
+}
+
+/**
+ * Moving between whole screens: the new one slides in from the side it is "ahead" on and the old one leaves the other way, so
+ * going back reverses it. [depth] says how far along a screen is; right-to-left layouts mirror it.
+ */
+@Composable
+fun <S> ScreenSwitch(target: S, depth: (S) -> Int, content: @Composable (S) -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    val flip = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    AnimatedContent(
+        targetState = target,
+        transitionSpec = {
+            val way = (if (depth(targetState) >= depth(initialState)) 1 else -1) * flip
+            (fadeIn(motion.defaultEffectsSpec()) + slideInHorizontally(motion.defaultSpatialSpec<IntOffset>()) { way * it / 4 }) togetherWith
+                (fadeOut(motion.fastEffectsSpec()) + slideOutHorizontally(motion.fastSpatialSpec<IntOffset>()) { -way * it / 4 })
+        },
+        label = "screen",
+    ) { content(it) }
+}
+
+/** A colour that changed settles to the new one. */
+@Composable
+fun settle(target: Color): Color = animateColorAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "colour").value
+
+/** A number that follows its target. Returns the State so a draw block can read it without recomposing anything. */
+@Composable
+fun settleFloat(target: Float): State<Float> = animateFloatAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "float")
+
+/** A container whose size changes (a sheet changing its content) eases to the new size instead of jumping. */
+@Composable
+fun Modifier.settleSize(): Modifier = animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+
+/**
+ * Fades this layer with a bottom-up gradient, so a blurred copy can cross over it without a hard edge.
+ * [progress] is read only while drawing: the fade costs no recomposition.
+ */
+fun Modifier.veilFade(progress: () -> Float, inverse: Boolean): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val brush = Brush.verticalGradient(0.18f to Color.Transparent, 0.62f to Color.Black.copy(alpha = progress()))
+        drawRect(brush, blendMode = if (inverse) BlendMode.DstOut else BlendMode.DstIn)
+    }

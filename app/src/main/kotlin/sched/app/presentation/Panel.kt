@@ -11,6 +11,8 @@ import java.time.LocalDateTime
 sealed interface Panel {
     /** Typing and the forms take the whole bottom, so the mic toolbar steps aside. */
     val hidesToolbar: Boolean get() = this is Typing || this is Edit || this is New
+    /** The two panels that hold a form the person can change. */
+    val isForm: Boolean get() = this is Edit || this is New
 
     data object None : Panel
     data object Typing : Panel
@@ -26,6 +28,9 @@ sealed interface Panel {
     data class Missed(val items: List<Item>) : Panel
     data class MissedOne(val item: Item) : Panel
 }
+
+/** A proposal that removes something: its confirm button is the red one, and says what it does. */
+val Proposal.destroys: Boolean get() = changes.any { it.after == null }
 
 /** One line of an information sheet: an optional time and the text. */
 data class InfoRow(val time: String?, val text: String)
@@ -46,6 +51,10 @@ data class UiState(
     /** First day on the timeline. Today unless the person jumped to another day. */
     val anchor: LocalDate = LocalDate.now(),
     val panel: Panel = Panel.None,
+    /** Which of the app's screens is showing. */
+    val screen: Screen = Screen.Now,
+    /** The month laid over the timeline. */
+    val monthOpen: Boolean = false,
     /** The message pill above the toolbar, if one is showing. */
     val feedback: Feedback? = null,
     /** True only while the mic is held. */

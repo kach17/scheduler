@@ -4,11 +4,13 @@ package sched.app.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import sched.app.presentation.ThemeChoice
 
@@ -21,5 +23,8 @@ import sched.app.presentation.ThemeChoice
 fun SchedTheme(theme: ThemeChoice = ThemeChoice.SYSTEM, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val scheme = if (theme.dark(isSystemInDarkTheme())) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-    MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), content = content)
+    MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive()) {
+        // Text takes its colour from here when a screen does not set one. Without this it is black, which is unreadable in dark.
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface, content = content)
+    }
 }

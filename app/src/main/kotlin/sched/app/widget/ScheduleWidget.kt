@@ -21,6 +21,7 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -83,37 +84,39 @@ class ScheduleWidget : GlanceAppWidget() {
     private fun Content(snap: Snapshot) {
         val size = LocalSize.current
         val ctx = LocalContext.current
-        // The launcher's own corner size, so the widget and the blocks inside it stay concentric on every phone.
-        val outer = ctx.resources.getDimension(android.R.dimen.system_app_widget_background_radius) / ctx.resources.displayMetrics.density
-        if (size.width < STRIP_FROM) Tile(outer.dp) else Blocks(snap, size.height.value, outer.dp, (outer - WidgetLayout.PAD).coerceAtLeast(8f).dp)
+        // The shell's outer corners belong to the launcher: it crops whatever is marked as the widget background to its own radius,
+        // so we draw no radius there. What we do own are the views inside, and the platform gives their radius too (it already
+        // assumes an 8 dp inset, close to our gap), so the blocks and the mic follow the launcher's corners on every phone.
+        val inner = ctx.resources.getDimension(android.R.dimen.system_app_widget_inner_radius) / ctx.resources.displayMetrics.density
+        if (size.width < STRIP_FROM) Tile() else Blocks(snap, size.height.value, inner.dp)
     }
 
     /** Narrow: the mic alone, tonal, so it sits among the icons instead of shouting. */
     @Composable
-    private fun Tile(outer: Dp) {
+    private fun Tile() {
         Box(
-            modifier = GlanceModifier.fillMaxSize().background(GlanceTheme.colors.primaryContainer).cornerRadius(outer)
+            modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(GlanceTheme.colors.primaryContainer)
                 .clickable(actionStartActivity<CaptureActivity>()),
             contentAlignment = Alignment.Center,
-        ) { Mic(GlanceTheme.colors.primary, 30.dp) }
+        ) { Mic(GlanceTheme.colors.primary, TILE_MIC) }
     }
 
     @Composable
-    private fun Blocks(snap: Snapshot, heightDp: Float, outer: Dp, inner: Dp) {
+    private fun Blocks(snap: Snapshot, heightDp: Float, inner: Dp) {
         val blocks = WidgetLayout.build(snap.now, snap.entries, heightDp)
-        Column(modifier = GlanceModifier.fillMaxSize().background(GlanceTheme.colors.primaryContainer).cornerRadius(outer).padding(WidgetLayout.PAD.dp)) {
+        Column(modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(GlanceTheme.colors.widgetBackground).padding(WidgetLayout.PAD.dp)) {
             blocks.forEachIndexed { i, b ->
                 if (i > 0) Spacer(GlanceModifier.height(WidgetLayout.GAP.dp))
                 if (!b.footer) Block(b, inner, GlanceModifier.fillMaxWidth())
                 else Row(modifier = GlanceModifier.fillMaxWidth().height(WidgetLayout.MIC.dp), verticalAlignment = Alignment.CenterVertically) {
                     Block(b, inner, GlanceModifier.defaultWeight())
-                    Spacer(GlanceModifier.width(FOOT_GAP))
-                    // The same rounded square as before, set apart from the block by a slightly wider gap so it reads as its own control.
+                    Spacer(GlanceModifier.width(WidgetLayout.GAP.dp))
+                    // Same gap as everywhere else; the mic reads as its own control by colour, not by distance.
                     Box(
                         modifier = GlanceModifier.size(WidgetLayout.MIC.dp).background(GlanceTheme.colors.primary).cornerRadius(inner)
                             .clickable(actionStartActivity<CaptureActivity>()),
                         contentAlignment = Alignment.Center,
-                    ) { Mic(GlanceTheme.colors.onPrimary, 26.dp) }
+                    ) { Mic(GlanceTheme.colors.onPrimary, BLOCK_MIC) }
                 }
             }
         }
@@ -121,14 +124,16 @@ class ScheduleWidget : GlanceAppWidget() {
 
     @Composable
     private fun Block(b: WidgetBlock, inner: Dp, modifier: GlanceModifier) {
-        val label = if (b.current) GlanceTheme.colors.onPrimary else GlanceTheme.colors.primary
-        val title = if (b.current) GlanceTheme.colors.onPrimary else GlanceTheme.colors.onSurface
+        // The app's own roles: the current block is the focal (container) colour, the rest are quiet, and only the mic is solid.
+        val c = GlanceTheme.colors
+        val label = if (b.current) c.onPrimaryContainer else c.onSurfaceVariant
+        val title = if (b.current) c.onPrimaryContainer else c.onSurface
         Column(
-            modifier = modifier.height(b.heightDp.dp).background(if (b.current) GlanceTheme.colors.primary else GlanceTheme.colors.surface)
-                .cornerRadius(inner).padding(horizontal = 16.dp, vertical = 8.dp).clickable(open(b.occ)),
+            modifier = modifier.height(b.heightDp.dp).background(if (b.current) c.primaryContainer else c.surfaceVariant)
+                .cornerRadius(inner).padding(horizontal = (WidgetLayout.GAP * 2).dp, vertical = WidgetLayout.GAP.dp).clickable(open(b.occ)),
         ) {
-            Text(b.label, maxLines = 1, style = TextStyle(color = label, fontSize = 12.sp, fontWeight = FontWeight.Medium))
-            Text(b.title, maxLines = 1, style = TextStyle(color = title, fontSize = 16.sp, fontWeight = FontWeight.Medium))
+            Text(b.label, maxLines = 1, style = TextStyle(color = label, fontSize = WidgetLayout.LABEL_SP.sp, fontWeight = FontWeight.Medium))
+            Text(b.title, maxLines = 1, style = TextStyle(color = title, fontSize = WidgetLayout.TITLE_SP.sp, fontWeight = FontWeight.Medium))
         }
     }
 
@@ -147,9 +152,10 @@ class ScheduleWidget : GlanceAppWidget() {
 
     private companion object {
         val STRIP_FROM = 160.dp
+        val TILE_MIC = 30.dp
+        val BLOCK_MIC = 26.dp
         val ITEM = ActionParameters.Key<Long>(MainActivity.EXTRA_ITEM)
         val START = ActionParameters.Key<Long>(MainActivity.EXTRA_START)
-        val FOOT_GAP = 6.dp
     }
 }
 

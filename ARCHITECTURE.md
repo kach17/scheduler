@@ -32,7 +32,10 @@ The first three rows are checked by `LogicChecks` ("architecture: ..."). Run the
 | Every word the user reads or hears | `presentation/Texts.kt` | a string literal in `ui`, `platform` or `widget` (checked) |
 | Times and lengths as text | `core/Fmt` | format a time by hand |
 | What a result looks like | `OutcomePresenter` -> `Panel` | decide in a screen |
-| Repeated screen pieces | `ui/Parts.kt` | a second, similar component |
+| Sizes, gaps, colours, corners, motion, haptics | the kit: `ui/Kit*.kt` (tokens, `Role`/`AppSurface`, `Tone`, grouping, motion) | a number, colour, shape or animation in a screen (checked) |
+| What Back closes, and how layers (screens, sheets, overlays) are closed | `presentation/Back.kt` decides, `ui/KitNav.kt` listens (once) | a `BackHandler`, a close button or an `onDismiss` on a screen (checked) |
+| What the screens ask the phone for (mic, settings pages, files) | `ui/AppActions.kt`, provided once | passing it down as parameters |
+| Repeated screen pieces | the kit: `KitButtons`, `KitText`, `KitGroup` (rows, sections, choices), `KitSurface` (sheets, messages) | a second, similar component |
 | Colours, shapes, type | `MaterialTheme` (dynamic colour) | a hard-coded colour, radius or font size |
 | The capture bar's behaviour | `CaptureSession` (checked); the activity only draws and connects it | logic in `CaptureActivity` |
 | Database work | off the main thread: `MainViewModel` or `Worker` | a Room call on the main thread |
@@ -68,7 +71,7 @@ They look alike (both turn `SpeechEvent`s into an `Assistant` call) but differ i
   4. a handler in `ScheduleService` that ends in `conclude(...)`, plus one example line in the "effects" check;
   5. its wording in `Texts`; its look through `OutcomePresenter`.
 - A sentence the app got wrong in real use: add it to `Corpus.kt` (or `GAPS` if not fixed yet). Sentences it did not understand are kept on the phone in `files/unrecognised.txt`; nothing leaves the device.
-- A new screen or sheet: draw it on the design canvas first, add a `Panel` case, reuse `Parts`.
+- A new screen or sheet: draw it on the design canvas first, add a `Panel` case, reuse the kit; related things go in an `AppGroup` under a `Section` (2dp inside a group, corners by position, one container colour), never spaced by hand.
 - A new setting: don't. Settings stay at four rows.
 
 ## Deliberately not here

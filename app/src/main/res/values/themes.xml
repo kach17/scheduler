@@ -1,9 +1,7 @@
 <resources>
+    <!-- Light. values-night has the dark twin. The bars are drawn edge to edge by the app (MainActivity), so only the first frame shows these colours. -->
     <style name="Theme.Sched" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#EDEFF3</item>
-        <item name="android:statusBarColor">#EDEFF3</item>
-        <item name="android:navigationBarColor">#EDEFF3</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">?android:attr/colorBackground</item>
     </style>
 
     <!-- The capture bar: see-through, no dimming, no animation of its own. The bar is drawn by Compose. -->

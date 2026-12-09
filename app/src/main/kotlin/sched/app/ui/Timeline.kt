@@ -6,10 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -30,6 +29,17 @@ import java.time.Duration
 import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
+
+/** Where things sit across the timeline, from the left edge. */
+private val GUTTER = 64.dp              // blocks start here; the hour labels sit in the space before
+private val LABEL_W = 52.dp
+private val LABEL_LIFT = 8.dp           // an hour label rises by half its height so it centres on its line
+private val HEADER_DROP = 28.dp
+private val NOW_LINE = 2.dp
+private val NOW_LINE_X = 58.dp
+private val NOW_DOT = 12.dp
+private val OUTLINE = 1.5.dp
+private val LANE_STEP = 20.dp           // overlapping blocks step in by this much
 
 /**
  * Days are one continuous scroll: scrolling down is simply later. Each day shows only its waking hours;
@@ -61,27 +71,27 @@ fun Timeline(
             .pointerInput(layout, now) { detectTapGestures { at -> ContinuousLayout.timeAt(layout, at.y / density, now)?.let(onEmptyTap) } },
     ) {
         hint?.let {
-            val y = maxOf(layout.nowDp, layout.hours.firstOrNull()?.topDp ?: 0f) + 24f
-            Text(it, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.offset(x = 64.dp, y = y.dp).padding(end = 24.dp))
+            val y = maxOf(layout.nowDp, layout.hours.firstOrNull()?.topDp ?: 0f)
+            Text(it, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.offset(x = GUTTER, y = y.dp + Space.Xl).padding(end = Space.Xl))
         }
         layout.hours.forEach { h ->
             Text(
                 h.label, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.End, modifier = Modifier.offset(y = (h.topDp - 8f).dp).width(52.dp),
+                textAlign = TextAlign.End, modifier = Modifier.offset(y = h.topDp.dp - LABEL_LIFT).width(LABEL_W),
             )
         }
         layout.headers.drop(1).forEach { d ->
             Text(
                 d.title, color = cs.primary, style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.offset(x = 24.dp, y = (d.topDp + 28f).dp),
+                modifier = Modifier.offset(x = Space.Xl, y = d.topDp.dp + HEADER_DROP),
             )
         }
         layout.nights.forEachIndexed { i, n ->
             val after = layout.headers.getOrNull(i + 1)
             Box(
-                Modifier.offset(x = 64.dp, y = (n.topDp + 8f).dp).padding(end = 16.dp).fillMaxWidth().height((n.heightDp - 16f).dp)
-                    .background(Brush.verticalGradient(listOf(cs.primary.copy(alpha = 0.14f), cs.primary.copy(alpha = 0.02f))), MaterialTheme.shapes.large)
-                    .border(1.5.dp, cs.outline, MaterialTheme.shapes.large),
+                Modifier.offset(x = GUTTER, y = n.topDp.dp + Space.S).padding(end = Space.L).fillMaxWidth().height(n.heightDp.dp - Space.S * 2)
+                    .background(Brush.verticalGradient(listOf(cs.primary.tint(Emphasis.NightTop), cs.primary.tint(Emphasis.NightBottom))), MaterialTheme.shapes.large)
+                    .border(OUTLINE, cs.outline, MaterialTheme.shapes.large),
                 contentAlignment = Alignment.Center,
             ) {
                 val day = after?.date?.dayOfWeek?.getDisplayName(TextStyle.FULL, Locale.getDefault()) ?: ""
@@ -96,9 +106,9 @@ fun Timeline(
 
         // The past fades back; the now-line sits on top of everything.
         if (layout.nowDp > 0f) {
-            Box(Modifier.fillMaxWidth().height(layout.nowDp.dp).background(cs.surface.copy(alpha = 0.62f)))
-            Box(Modifier.offset(x = 58.dp, y = (layout.nowDp - 1f).dp).padding(end = 16.dp).fillMaxWidth().height(2.dp).background(cs.primary))
-            Box(Modifier.offset(x = 52.dp, y = (layout.nowDp - 6f).dp).size(12.dp).background(cs.primary, CircleShape))
+            Box(Modifier.fillMaxWidth().height(layout.nowDp.dp).background(cs.surface.tint(Emphasis.PastVeil)))
+            Box(Modifier.offset(x = NOW_LINE_X, y = layout.nowDp.dp - NOW_LINE / 2).padding(end = Space.L).fillMaxWidth().height(NOW_LINE).background(cs.primary))
+            Box(Modifier.offset(x = LABEL_W, y = layout.nowDp.dp - NOW_DOT / 2).size(NOW_DOT).disc(cs.primary))
         }
     }
 }
@@ -107,23 +117,20 @@ fun Timeline(
 private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, selected: Boolean, note: String?, onTap: (Occurrence) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val o = b.occ
-    val container = when { selected -> cs.primary; isFocal -> cs.primaryContainer; else -> cs.surfaceContainerHigh }
-    val content = when { selected -> cs.onPrimary; isFocal -> cs.onPrimaryContainer; else -> cs.onSurface }
+    val role = when { selected -> Role.BlockOpen; isFocal -> Role.BlockNow; else -> Role.Block }
     val running = StatusLine.isRunning(o, now)
 
-    Surface(
+    AppSurface(
+        role,
         onClick = { onTap(o) },
-        shape = MaterialTheme.shapes.large,
-        color = container,
-        contentColor = content,
-        modifier = Modifier.offset(x = (64 + b.lane * 20).dp, y = b.topDp.dp).padding(end = (16 + b.lane * 20).dp).fillMaxWidth().height(b.heightDp.dp),
+        modifier = Modifier.offset(x = GUTTER + LANE_STEP * b.lane, y = b.topDp.dp).padding(end = Space.L + LANE_STEP * b.lane).fillMaxWidth().height(b.heightDp.dp),
     ) {
         Box {
             if (running) {
                 val elapsed = Duration.between(o.range.start, now).toMinutes().coerceAtLeast(0)
-                Box(Modifier.fillMaxWidth().height((elapsed * ContinuousLayout.DP_PER_MIN).dp.coerceAtMost(b.heightDp.dp)).background(cs.primary.copy(alpha = 0.16f)))
+                Box(Modifier.fillMaxWidth().height((elapsed * ContinuousLayout.DP_PER_MIN).dp.coerceAtMost(b.heightDp.dp)).background(cs.primary.tint(Emphasis.Progress)))
             }
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = if (isFocal) 26.dp else 12.dp, bottom = 12.dp)) {
+            Column(Modifier.padding(horizontal = Space.L, vertical = Space.M).padding(top = if (isFocal) Space.S else 0.dp)) {
                 Text(
                     o.item.title.ifBlank { Texts.REMINDER },
                     style = if (isFocal) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
@@ -132,7 +139,7 @@ private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, selected
                 val t = Fmt.time(o.range.start)
                 val span = if (o.item.kind == Kind.REMINDER) t else "$t – ${Fmt.time(o.range.end)}"
                 val sub = if (note != null) "$span · $note" else span
-                Text(sub, style = MaterialTheme.typography.bodyMedium, color = content.copy(alpha = 0.8f), maxLines = 1)
+                Text(sub, style = MaterialTheme.typography.bodyMedium, color = LocalContentColor.current.tint(Emphasis.Secondary), maxLines = 1)
             }
         }
     }
