@@ -36,8 +36,8 @@ sealed interface Panel {
 val Panel.paneTitle: String get() = when (this) {
     Panel.None -> ""
     Panel.Typing -> Texts.TYPE_IT
-    is Panel.Ask -> pending.question
-    is Panel.Propose -> proposal.summary
+    is Panel.Ask -> Texts.question(pending.slot)
+    is Panel.Propose -> Texts.say(proposal.summary)
     is Panel.Choose -> Texts.WHICH_ONE
     is Panel.Info -> title
     is Panel.NoSlot -> Texts.NO_SLOT_TITLE
@@ -64,11 +64,12 @@ data class Presentation(val panel: Panel, val say: String? = null, val feedback:
 
 /** Everything the Now screen draws. */
 data class UiState(
-    val now: LocalDateTime = LocalDateTime.now(),
+    /** What time it is, as the app's clock says. Never read from the system here, so a test can set it. */
+    val now: LocalDateTime,
     val entries: List<Occurrence> = emptyList(),
     val waiting: Int = 0,
     /** First day on the timeline. Today unless the person jumped to another day. */
-    val anchor: LocalDate = LocalDate.now(),
+    val anchor: LocalDate,
     val panel: Panel = Panel.None,
     /** Which of the app's screens is showing. */
     val screen: Screen = Screen.Now,
@@ -86,4 +87,9 @@ data class UiState(
     val voiceReady: Boolean = true,
     /** Whether anything under Setup needs doing: the Settings button carries a small dot. */
     val needsSetup: Boolean = false,
-)
+) {
+    companion object {
+        /** The state before anything has been read: today, at [now], nothing loaded yet. */
+        fun at(now: LocalDateTime) = UiState(now = now, anchor = now.toLocalDate())
+    }
+}

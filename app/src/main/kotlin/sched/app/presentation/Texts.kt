@@ -1,6 +1,10 @@
 package sched.app.presentation
 
 import sched.core.Fmt
+import sched.core.Kind
+import sched.core.Say
+import sched.core.Slot
+import sched.core.TimeRange
 import sched.app.logic.ContinuousLayout
 import sched.app.logic.NowStatus
 import sched.app.logic.StatusLine
@@ -114,6 +118,47 @@ object Texts {
     const val IMPORT_ROW_HELP = "An .ics file from your files or email"
     const val IMPORT_TITLE = "Calendar file"
     const val ON_THIS_PHONE = "Everything stays on this phone."
+
+    /** The question the app asks for a missing piece: the same words on the sheet and aloud. */
+    fun question(slot: Slot): String = when (slot) {
+        Slot.WHEN -> "When?"
+        Slot.TIME -> "At what time?"
+        Slot.TITLE -> "What is it called?"
+        Slot.TARGET -> WHICH_ONE
+    }
+
+    /** What the core says, in words. The one place its facts become sentences. */
+    fun say(s: Say): String = when (s) {
+        is Say.Updated -> "Updated ${s.title}"
+        is Say.Skipped -> if (s.day != null) "Skipped: ${s.title} · ${Fmt.day(s.day!!)}" else "Skipped: ${s.title}"
+        is Say.LeftPending -> "Left pending: ${s.title}"
+        is Say.Reschedule -> "Reschedule: ${Fmt.describe(s.item)}"
+        is Say.Add -> "Add: ${Fmt.describe(s.item)}"
+        is Say.Schedule -> "Schedule: ${Fmt.describe(s.item)}"
+        is Say.Remind -> "Remind: ${s.title.ifBlank { UNTITLED }} at ${Fmt.day(s.start.toLocalDate())} ${Fmt.time(s.start.toLocalTime())}"
+        is Say.Move -> "Move: ${Fmt.describe(s.item)}"
+        is Say.Remove -> (if (s.item.kind == Kind.TASK) "Delete task" else "Cancel") + ": ${Fmt.describe(s.item)}"
+        is Say.Done -> "Done: ${s.title}"
+        is Say.Imported -> imported(s.count, s.source)
+        is Say.OverlapsItem -> "Overlaps with ${s.title} (${span(s.range)})"
+        is Say.OverlapsCalendar -> "Overlaps with a calendar event (${span(s.range)})"
+        Say.MovesSeries -> "This moves the whole series."
+        is Say.UsualDuration -> "Using your usual duration: ${Fmt.dur(s.length)}."
+        Say.DeadlinePassed -> "That deadline has already passed."
+        Say.TimePassed -> "That time has already passed."
+        Say.WouldChangeDay -> "That would move it to another day. Say the day instead."
+        is Say.NoItemOnDay -> "No ${s.title} on ${Fmt.day(s.day)}."
+        is Say.NoUpcoming -> "No upcoming ${s.title} to skip."
+        is Say.NoTime -> "${s.title} has no time to move."
+        Say.NothingToExtend -> NOTHING_TO_EXTEND
+        is Say.NoSlotOnDay -> "No free ${Fmt.dur(s.length)} slot on ${Fmt.day(s.day)}."
+        Say.DeadlineTooClose -> "The deadline is too close: the earliest possible start is already at or after it."
+        is Say.NoSlotBeforeDeadline -> "No free ${Fmt.dur(s.length)} slot before the deadline (${Fmt.day(s.deadline.toLocalDate())} ${Fmt.time(s.deadline.toLocalTime())})."
+        is Say.NoSlotWithinDays -> "No free ${Fmt.dur(s.length)} slot in the next ${s.days} days."
+        is Say.NoSlotWithinHours -> "No free ${Fmt.dur(s.length)} slot in the next ${s.hours} hours."
+    }
+
+    private fun span(r: TimeRange) = "${Fmt.time(r.start.toLocalTime())}-${Fmt.time(r.end.toLocalTime())}"
 
     fun stillOnList(n: Int) = "$n still on your list"
     fun addCount(n: Int) = "Add $n"

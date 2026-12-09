@@ -50,12 +50,12 @@ private fun ColumnScope.CaptureContent(vm: MainViewModel, panel: Panel) {
     when (panel) {
         Panel.Typing -> TypingBox(vm)
         is Panel.Ask -> {
-            ScreenTitle(panel.pending.question)
+            ScreenTitle(Texts.question(panel.pending.slot))
         }
         is Panel.Propose -> {
-            ScreenTitle(panel.proposal.summary)
-            panel.proposal.notes.forEach { SheetText(it) }
-            panel.proposal.warnings.forEach { WarningBox(it) }
+            ScreenTitle(Texts.say(panel.proposal.summary))
+            panel.proposal.notes.forEach { SheetText(Texts.say(it)) }
+            panel.proposal.warnings.forEach { WarningBox(Texts.say(it)) }
             ActionRow(
                 if (panel.proposal.destroys) Act(Texts.DELETE, vm::confirm, 3f, Tone.DangerStrong) else Act(Texts.CONFIRM, vm::confirm, 3f, Tone.Main),
                 Act(Texts.NOT_NOW, vm::dismiss, 2f),

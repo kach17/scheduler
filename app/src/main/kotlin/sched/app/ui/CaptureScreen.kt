@@ -28,7 +28,6 @@ fun CaptureScreen(
     onTyped: (String) -> Unit,
     onOutside: () -> Unit,
 ) {
-    val cs = MaterialTheme.colorScheme
     val message: Feedback? = when (state) {
         is CaptureState.Saved -> Feedback(state.line, state.undo?.let { FeedbackAction.Undo(it) })
         is CaptureState.Said -> Feedback(state.text)

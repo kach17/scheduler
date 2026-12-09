@@ -21,7 +21,7 @@ data class Feedback(val text: String, val action: FeedbackAction? = null) {
     companion object {
         const val PLAIN_MS = 6000L
         const val WITH_ACTION_MS = 10000L
-        fun undoable(applied: Outcome.Applied) = Feedback(applied.summary, FeedbackAction.Undo(applied))
+        fun undoable(applied: Outcome.Applied) = Feedback(Texts.say(applied.summary), FeedbackAction.Undo(applied))
         fun discarded(panel: Panel, draft: EventDraft) = Feedback(Texts.DISCARDED, FeedbackAction.Restore(panel, draft))
         fun fix(text: String, fix: SetupFix?) = Feedback(text, fix?.let { FeedbackAction.Fix(it) })
     }

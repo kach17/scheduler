@@ -11,20 +11,20 @@ data class Change(val before: Item?, val after: Item?)
  * Confirmation, voice yes/no and undo all work off this one structure.
  */
 data class Proposal(
-    val summary: String,
+    val summary: Say,
     val changes: List<Change>,
     val needsConfirmation: Boolean,
-    val warnings: List<String> = emptyList(),
-    val notes: List<String> = emptyList(),
+    val warnings: List<Say> = emptyList(),
+    val notes: List<Say> = emptyList(),
 )
 
 sealed interface Outcome {
     /** A question to show/speak. Answer it with [ScheduleService.reply]. */
-    data class NeedInfo(val command: Command, val slot: Slot, val question: String) : Outcome
+    data class NeedInfo(val command: Command, val slot: Slot) : Outcome
     /** Waiting for explicit confirmation: call [ScheduleService.commit] or drop it. */
     data class Proposed(val proposal: Proposal) : Outcome
     /** Done. `changes` can be passed to [ScheduleService.undo]. */
-    data class Applied(val summary: String, val changes: List<Change>) : Outcome
+    data class Applied(val summary: Say, val changes: List<Change>) : Outcome
     data class Agenda(val range: TimeRange, val entries: List<Occurrence>) : Outcome
     data class Pending(val tasks: List<Item>) : Outcome
     /** Answer to "what's next?": today's open occurrences and the moment they were read. The caller picks the one that matters. */
@@ -33,8 +33,8 @@ sealed interface Outcome {
     data class Ambiguous(val command: Command, val candidates: List<Item>) : Outcome
     data class NotFound(val target: String) : Outcome
     /** If `canExtend`, ask permission and call handle(command, extended = true). */
-    data class NoSlot(val reason: String, val canExtend: Boolean) : Outcome
-    data class Invalid(val message: String) : Outcome
+    data class NoSlot(val reason: Say, val canExtend: Boolean) : Outcome
+    data class Invalid(val message: Say) : Outcome
     data class Unrecognized(val text: String) : Outcome
 }
 
@@ -65,7 +65,7 @@ class ScheduleService(
     fun handle(cmd: Command, chosen: Item? = null, extended: Boolean = false): Outcome {
         val (learned, notes) = withLearnedDefaults(cmd)
         val c = withDefaultLength(learned)
-        c.missing().firstOrNull()?.let { return Outcome.NeedInfo(c, it, question(it)) }
+        c.missing().firstOrNull()?.let { return Outcome.NeedInfo(c, it) }
         return when (c) {
             is Command.CreateAppointment -> createAppointment(c)
             is Command.CreateTask -> createTask(c, extended, notes)
@@ -109,7 +109,7 @@ class ScheduleService(
             end = if (item.kind == Kind.REMINDER) (if (item.end != null) start else null) else end ?: start,
             modified = clock.now(),
         )
-        return commit(Proposal("Updated ${after.title}", listOf(Change(item, after)), false))
+        return commit(Proposal(Say.Updated(after.title), listOf(Change(item, after)), false))
     }
 
     fun updateDetails(item: Item, recurrence: Recurrence?, remindMinutes: Int?): Outcome.Applied {
@@ -118,11 +118,11 @@ class ScheduleService(
             reminders = if (remindMinutes == null) emptyList() else listOf(ReminderRule(remindMinutes)),
             modified = clock.now(),
         )
-        return commit(Proposal("Updated ${item.title}", listOf(Change(item, after)), false))
+        return commit(Proposal(Say.Updated(item.title), listOf(Change(item, after)), false))
     }
 
     /** Adds a batch of ready-made items (calendar file import) as one undoable change. */
-    fun addAll(items: List<Item>, summary: String): Outcome.Applied =
+    fun addAll(items: List<Item>, summary: Say): Outcome.Applied =
         commit(Proposal(summary, items.map { Change(null, it) }, false))
 
     // ------------------------------------------------------------ missed tasks
@@ -138,14 +138,14 @@ class ScheduleService(
 
     /** Nothing happens automatically; each missed task needs the user's choice. */
     fun resolveMissed(item: Item, action: MissedAction, extended: Boolean = false): Outcome = when (action) {
-        MissedAction.SKIP -> commit(Proposal("Skipped: ${item.title}", listOf(Change(item, item.copy(status = Status.SKIPPED, modified = clock.now()))), false))
-        MissedAction.LEAVE_PENDING -> commit(Proposal("Left pending: ${item.title}", listOf(Change(item, item.copy(missedAcknowledged = true, modified = clock.now()))), false))
+        MissedAction.SKIP -> commit(Proposal(Say.Skipped(item.title), listOf(Change(item, item.copy(status = Status.SKIPPED, modified = clock.now()))), false))
+        MissedAction.LEAVE_PENDING -> commit(Proposal(Say.LeftPending(item.title), listOf(Change(item, item.copy(missedAcknowledged = true, modified = clock.now()))), false))
         MissedAction.RESCHEDULE -> {
             val dur = item.estimate ?: item.range?.duration ?: settings.defaultAppointment
             when (val p = place(dur, item.deadline, item.earliestStart, extended, item.id)) {
                 is Placement.Failed -> p.outcome
                 is Placement.At -> Outcome.Proposed(Proposal(
-                    "Reschedule: ${Fmt.describe(item.copy(start = p.range.start, end = p.range.end))}",
+                    Say.Reschedule(item.copy(start = p.range.start, end = p.range.end)),
                     listOf(Change(item, item.copy(start = p.range.start, end = p.range.end, missedAcknowledged = false, modified = clock.now()))),
                     needsConfirmation = true,
                 ))
@@ -158,30 +158,30 @@ class ScheduleService(
     private fun createAppointment(c: Command.CreateAppointment): Outcome {
         val now = clock.now()
         val start = c.at.toDateTime(now)!!
-        if (start.isBefore(now)) return Outcome.Invalid(PASSED)
+        if (start.isBefore(now)) return Outcome.Invalid(Say.TimePassed)
         val dur = c.duration ?: settings.defaultAppointment
         val range = TimeRange(start, start.plus(dur))
         val warnings = conflicts(range, null)
         val item = newItem(Kind.APPOINTMENT, c.title, start, start.plus(dur), recurrence = c.recurrence)
-        return conclude(c, Proposal("Add: ${Fmt.describe(item)}", listOf(Change(null, item)), warnings.isNotEmpty(), warnings))
+        return conclude(c, Proposal(Say.Add(item), listOf(Change(null, item)), warnings.isNotEmpty(), warnings))
     }
 
-    private fun createTask(c: Command.CreateTask, extended: Boolean, notes: List<String>): Outcome {
+    private fun createTask(c: Command.CreateTask, extended: Boolean, notes: List<Say>): Outcome {
         val now = clock.now()
         val dur = c.duration!!
         val rec = c.recurrence
         val deadline = c.deadline?.toDeadline(now)
-        if (deadline != null && deadline.isBefore(now)) return Outcome.Invalid("That deadline has already passed.")
+        if (deadline != null && deadline.isBefore(now)) return Outcome.Invalid(Say.DeadlinePassed)
 
         val fixedStart: LocalDateTime? = when {
             rec != null -> firstAnchor(rec, c.at, now)
             else -> c.at.toDateTime(now)
         }
         if (fixedStart != null) {
-            if (fixedStart.isBefore(now)) return Outcome.Invalid(PASSED)
+            if (fixedStart.isBefore(now)) return Outcome.Invalid(Say.TimePassed)
             val warnings = conflicts(TimeRange(fixedStart, fixedStart.plus(dur)), null)
             val item = newItem(Kind.TASK, c.title, fixedStart, fixedStart.plus(dur), estimate = dur, deadline = deadline, recurrence = rec)
-            return conclude(c, Proposal("Add: ${Fmt.describe(item)}", listOf(Change(null, item)), warnings.isNotEmpty(), warnings, notes))
+            return conclude(c, Proposal(Say.Add(item), listOf(Change(null, item)), warnings.isNotEmpty(), warnings, notes))
         }
 
         // A date ("tomorrow") and/or a daypart ("morning") narrows where the task may land; it is never dropped.
@@ -196,7 +196,7 @@ class ScheduleService(
             is Placement.At -> {
                 val item = newItem(Kind.TASK, c.title, p.range.start, p.range.end, estimate = dur, deadline = deadline)
                 // Saved straight away; the line shown afterwards says when it landed, and Undo is one tap.
-                conclude(c, Proposal("Schedule: ${Fmt.describe(item)}", listOf(Change(null, item)), false, emptyList(), notes))
+                conclude(c, Proposal(Say.Schedule(item), listOf(Change(null, item)), false, emptyList(), notes))
             }
         }
     }
@@ -204,20 +204,20 @@ class ScheduleService(
     private fun addReminder(c: Command.AddReminder): Outcome {
         val now = clock.now()
         val at = c.at.toDateTime(now)!!
-        if (c.recurrence == null && at.isBefore(now)) return Outcome.Invalid(PASSED)
+        if (c.recurrence == null && at.isBefore(now)) return Outcome.Invalid(Say.TimePassed)
         val start = if (c.recurrence != null) firstAnchor(c.recurrence, c.at, now) else at
         val item = newItem(Kind.REMINDER, c.title, start, start, recurrence = c.recurrence, reminders = listOf(ReminderRule(0)))
-        return conclude(c, Proposal("Remind: ${c.title.ifBlank { "Reminder" }} at ${Fmt.day(start.toLocalDate())} ${Fmt.time(start.toLocalTime())}", listOf(Change(null, item)), false))
+        return conclude(c, Proposal(Say.Remind(c.title, start), listOf(Change(null, item)), false))
     }
 
     private fun reschedule(c: Command.Reschedule, chosen: Item?): Outcome = withItem(c, c.target, chosen) { item ->
         val now = clock.now()
         val old = item.start
         val time = c.at.time ?: old?.toLocalTime()
-            ?: return@withItem Outcome.NeedInfo(c, Slot.TIME, question(Slot.TIME))
+            ?: return@withItem Outcome.NeedInfo(c, Slot.TIME)
         val date = c.at.date ?: old?.toLocalDate() ?: nextDateOf(time, now)
         val newStart = date.atTime(time)
-        if (newStart.isBefore(now)) return@withItem Outcome.Invalid(PASSED)
+        if (newStart.isBefore(now)) return@withItem Outcome.Invalid(Say.TimePassed)
 
         val len = item.range?.duration ?: item.estimate ?: settings.defaultAppointment
         val moved = item.copy(start = newStart, end = newStart.plus(len), modified = now)
@@ -228,37 +228,36 @@ class ScheduleService(
     private fun proposeMove(c: Command, item: Item, moved: Item, len: Duration): Outcome {
         val start = moved.start!!
         val warnings = conflicts(TimeRange(start, start.plus(len)), item.id)
-        val notes = if (item.recurrence != null) listOf("This moves the whole series.") else emptyList()
-        return conclude(c, Proposal("Move: ${Fmt.describe(moved)}", listOf(Change(item, moved)), true, warnings, notes))
+        val notes = if (item.recurrence != null) listOf(Say.MovesSeries) else emptyList()
+        return conclude(c, Proposal(Say.Move(moved), listOf(Change(item, moved)), true, warnings, notes))
     }
 
     /** Skipping is low-risk and reversible, like completing: applied at once, with undo. */
     private fun skip(c: Command.Skip, chosen: Item?): Outcome = withItem(c, c.target, chosen) { item ->
         val now = clock.now()
         if (item.recurrence == null)
-            return@withItem applyNow(c, "Skipped: ${item.title}", Change(item, item.copy(status = Status.SKIPPED, modified = now)))
+            return@withItem applyNow(c, Say.Skipped(item.title), Change(item, item.copy(status = Status.SKIPPED, modified = now)))
         val upcoming = (if (c.date == null) item.nextOccurrence(now)
             else item.occurrencesBetween(c.date.atStartOfDay(), c.date.plusDays(1).atStartOfDay()).firstOrNull { !it.done })
-            ?: return@withItem Outcome.Invalid(c.date?.let { "No ${item.title} on ${Fmt.day(it)}." } ?: "No upcoming ${item.title} to skip.")
+            ?: return@withItem Outcome.Invalid(c.date?.let { Say.NoItemOnDay(item.title, it) } ?: Say.NoUpcoming(item.title))
         val updated = item.copy(skippedDates = item.skippedDates + upcoming.date, modified = now)
-        applyNow(c, "Skipped: ${item.title} · ${Fmt.day(upcoming.date)}", Change(item, updated))
+        applyNow(c, Say.Skipped(item.title, upcoming.date), Change(item, updated))
     }
 
     private fun shift(c: Command.Shift, chosen: Item?): Outcome = withItem(c, c.target, chosen) { item ->
         val now = clock.now()
-        val old = item.start ?: return@withItem Outcome.Invalid("${item.title} has no time to move.")
+        val old = item.start ?: return@withItem Outcome.Invalid(Say.NoTime(item.title))
         val delta = Duration.ofMinutes(c.minutes.toLong())
         val newStart = old.plus(delta)
-        if (newStart.toLocalDate() != old.toLocalDate()) return@withItem Outcome.Invalid("That would move it to another day. Say the day instead.")
-        if (item.recurrence == null && newStart.isBefore(now)) return@withItem Outcome.Invalid(PASSED)
+        if (newStart.toLocalDate() != old.toLocalDate()) return@withItem Outcome.Invalid(Say.WouldChangeDay)
+        if (item.recurrence == null && newStart.isBefore(now)) return@withItem Outcome.Invalid(Say.TimePassed)
         val moved = item.copy(start = newStart, end = item.end?.plus(delta), modified = now)
         val len = item.range?.duration ?: Duration.ZERO
         proposeMove(c, item, moved, len)
     }
 
     private fun cancel(c: Command.Cancel, chosen: Item?): Outcome = withItem(c, c.target, chosen) { item ->
-        val verb = if (item.kind == Kind.TASK) "Delete task" else "Cancel"
-        conclude(c, Proposal("$verb: ${Fmt.describe(item)}", listOf(Change(item, null)), true))
+        conclude(c, Proposal(Say.Remove(item), listOf(Change(item, null)), true))
     }
 
     private fun complete(c: Command.Complete, chosen: Item?): Outcome = withItem(c, c.target, chosen) { item ->
@@ -267,7 +266,7 @@ class ScheduleService(
             item.copy(doneDates = item.doneDates + occurrenceToComplete(item, now), modified = now)
         else item.copy(status = Status.DONE, modified = now)
         // Completing is low-risk and reversible: applied at once, with undo.
-        applyNow(c, "Done: ${item.title}", Change(item, updated))
+        applyNow(c, Say.Done(item.title), Change(item, updated))
     }
 
     private fun query(c: Command.Query): Outcome = when (c.scope) {
@@ -320,13 +319,12 @@ class ScheduleService(
         val result = SlotFinder(s).find(dur, notBefore, limit, commitments(window, ignoreId), blockedRanges(window))
         if (result is SlotResult.Found) return Placement.At(result.range)
 
-        val len = Fmt.dur(dur)
         val reason = when {
-            until != null -> "No free $len slot on ${Fmt.day(until.minusMinutes(1).toLocalDate())}."
-            deadline != null && !deadline.isAfter(notBefore) -> "The deadline is too close: the earliest possible start is already at or after it."
-            deadline != null -> "No free $len slot before the deadline (${Fmt.day(deadline.toLocalDate())} ${Fmt.time(deadline.toLocalTime())})."
-            extended -> "No free $len slot in the next ${s.extendedHorizon.toDays()} days."
-            else -> "No free $len slot in the next ${s.defaultHorizon.toHours()} hours."
+            until != null -> Say.NoSlotOnDay(dur, until.minusMinutes(1).toLocalDate())
+            deadline != null && !deadline.isAfter(notBefore) -> Say.DeadlineTooClose
+            deadline != null -> Say.NoSlotBeforeDeadline(dur, deadline)
+            extended -> Say.NoSlotWithinDays(dur, s.extendedHorizon.toDays())
+            else -> Say.NoSlotWithinHours(dur, s.defaultHorizon.toHours())
         }
         return Placement.Failed(Outcome.NoSlot(reason, canExtend = deadline == null && until == null && !extended))
     }
@@ -338,12 +336,10 @@ class ScheduleService(
         settings.blocked.flatMap { it.rangesIn(window) }
 
     /** Human-readable overlaps for a fixed-time item. Empty = no conflict. */
-    private fun conflicts(range: TimeRange, ignoreId: Long?): List<String> {
-        val out = ArrayList<String>()
-        blocking(range, ignoreId).filter { it.range.overlaps(range) }
-            .forEach { out += "Overlaps with ${it.item.title} (${Fmt.time(it.range.start.toLocalTime())}-${Fmt.time(it.range.end.toLocalTime())})" }
-        busySource.busy(range).filter { it.overlaps(range) }
-            .forEach { out += "Overlaps with a calendar event (${Fmt.time(it.start.toLocalTime())}-${Fmt.time(it.end.toLocalTime())})" }
+    private fun conflicts(range: TimeRange, ignoreId: Long?): List<Say> {
+        val out = ArrayList<Say>()
+        blocking(range, ignoreId).filter { it.range.overlaps(range) }.forEach { out += Say.OverlapsItem(it.item.title, it.range) }
+        busySource.busy(range).filter { it.overlaps(range) }.forEach { out += Say.OverlapsCalendar(it) }
         return out
     }
 
@@ -356,7 +352,7 @@ class ScheduleService(
         Effect.READ -> error("a read-only command has nothing to conclude: $c")
     }
 
-    private fun applyNow(c: Command, summary: String, change: Change): Outcome = conclude(c, Proposal(summary, listOf(change), false))
+    private fun applyNow(c: Command, summary: Say, change: Change): Outcome = conclude(c, Proposal(summary, listOf(change), false))
 
     private fun newItem(
         kind: Kind, title: String, start: LocalDateTime, end: LocalDateTime,
@@ -369,7 +365,7 @@ class ScheduleService(
     }
 
     /** Usual duration for a task title, once seen at least twice (rounded to 5 min). */
-    private fun withLearnedDefaults(cmd: Command): Pair<Command, List<String>> {
+    private fun withLearnedDefaults(cmd: Command): Pair<Command, List<Say>> {
         if (cmd !is Command.CreateTask || cmd.duration != null || cmd.title.isBlank()) return cmd to emptyList()
         val key = cmd.title.trim().lowercase()
         val past = repo.all().filter { it.kind == Kind.TASK && it.estimate != null && it.title.trim().lowercase() == key }
@@ -377,19 +373,12 @@ class ScheduleService(
         val avg = past.map { it.estimate!!.toMinutes() }.average()
         val minutes = (Math.round(avg / 5.0) * 5).coerceAtLeast(5)
         val usual = Duration.ofMinutes(minutes)
-        return cmd.copy(duration = usual) to if (usual == settings.defaultTask) emptyList() else listOf("Using your usual duration: ${Fmt.dur(usual)}.")
+        return cmd.copy(duration = usual) to if (usual == settings.defaultTask) emptyList() else listOf(Say.UsualDuration(usual))
     }
 
     /** A task whose length was not said gets the fixed default. It is never asked about. */
     private fun withDefaultLength(cmd: Command): Command =
         if (cmd is Command.CreateTask && cmd.duration == null) cmd.copy(duration = settings.defaultTask) else cmd
-
-    private fun question(slot: Slot) = when (slot) {
-        Slot.WHEN -> "When?"
-        Slot.TIME -> "At what time?"
-        Slot.TITLE -> "What is it called?"
-        Slot.TARGET -> "Which one?"
-    }
 
     // ------------------------------------------------------------ target matching
 
@@ -436,5 +425,4 @@ class ScheduleService(
         return next?.let { Resolved.One(it.first) } ?: Resolved.None
     }
 
-    private companion object { const val PASSED = "That time has already passed." }
 }

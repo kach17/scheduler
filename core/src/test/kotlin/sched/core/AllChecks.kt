@@ -341,7 +341,7 @@ fun main() {
         val ok = e.svc.say("finish report by tomorrow at 5 pm for 2 hours").saved()
         isTrue(!ok.end!!.isAfter(dt(8, 17)), "past deadline")
         val tight = e.svc.say("finish report by today at 8:30 am for 30 minutes").expect<Outcome.NoSlot>()
-        eq(tight.canExtend, false); isTrue(tight.reason.contains("deadline"), tight.reason)
+        eq(tight.canExtend, false); isTrue(tight.reason is Say.NoSlotBeforeDeadline || tight.reason == Say.DeadlineTooClose, "the reason names the deadline: ${tight.reason}")
         e.svc.say("finish report by today at 7 am for 30 minutes").expect<Outcome.Invalid>()
     }
     check("slots: deadline search can reach beyond 24 h; blocked periods respected") {
@@ -502,7 +502,7 @@ fun main() {
     check("import: addAll adds everything in one undoable change") {
         val e = Env()
         val items = listOf(Item(kind = Kind.APPOINTMENT, title = "A", start = dt(9, 10), end = dt(9, 11)), Item(kind = Kind.APPOINTMENT, title = "B", start = dt(9, 12), end = dt(9, 13)))
-        val ap = e.svc.addAll(items, "Added 2")
+        val ap = e.svc.addAll(items, Say.Imported(2, "file.ics"))
         eq(e.repo.all().size, 2); eq(e.changes.last().size, 2)
         e.svc.undo(ap); eq(e.repo.all().size, 0)
     }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -53,7 +52,6 @@ fun Timeline(
     /** Shown just under the now-line (or the first hour, on another day) when there is nothing to show. */
     hint: String? = null,
 ) {
-    val cs = MaterialTheme.colorScheme
     val occs = layout.blocks.map { it.occ }
     val focal = StatusLine.focus(now, occs)
     val note = Texts.countdown(StatusLine.of(now, occs))
@@ -98,9 +96,9 @@ fun Timeline(
 
         // The past fades back; the now-line sits on top of everything.
         if (layout.nowDp > 0f) {
-            Box(Modifier.fillMaxWidth().height(layout.nowDp.dp).background(cs.surface.tint(Emphasis.PastVeil)))
-            Box(Modifier.placedAt(layout.nowDp.dp - NOW_LINE / 2, start = NOW_LINE_X, end = Space.L).fillMaxWidth().height(NOW_LINE).background(cs.primary))
-            Box(Modifier.placedAt(layout.nowDp.dp - NOW_DOT / 2, start = NOW_LINE_X - NOW_DOT / 2).size(NOW_DOT).disc(cs.primary))
+            Box(Modifier.fillMaxWidth().height(layout.nowDp.dp).background(Mark.Ground.color().tint(Emphasis.PastVeil)))
+            Box(Modifier.placedAt(layout.nowDp.dp - NOW_LINE / 2, start = NOW_LINE_X, end = Space.L).fillMaxWidth().height(NOW_LINE).background(Mark.Accent.color()))
+            Box(Modifier.placedAt(layout.nowDp.dp - NOW_DOT / 2, start = NOW_LINE_X - NOW_DOT / 2).size(NOW_DOT).disc(Mark.Accent.color()))
         }
     }
 }
@@ -112,7 +110,6 @@ private fun Modifier.placed(b: PlacedBlock): Modifier =
 
 @Composable
 private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, selected: Boolean, note: String?, onTap: (Occurrence) -> Unit, modifier: Modifier = Modifier.fillMaxSize()) {
-    val cs = MaterialTheme.colorScheme
     val o = b.occ
     val role = when { selected -> Role.BlockOpen; isFocal -> Role.BlockNow; else -> Role.Block }
     val running = StatusLine.isRunning(o, now)
@@ -125,7 +122,7 @@ private fun Block(b: PlacedBlock, now: LocalDateTime, isFocal: Boolean, selected
         Box {
             if (running) {
                 val elapsed = Duration.between(o.range.start, now).toMinutes().coerceAtLeast(0)
-                Box(Modifier.fillMaxWidth().height((elapsed * ContinuousLayout.DP_PER_MIN).dp.coerceAtMost(b.heightDp.dp)).background(cs.primary.tint(Emphasis.Progress)))
+                Box(Modifier.fillMaxWidth().height((elapsed * ContinuousLayout.DP_PER_MIN).dp.coerceAtMost(b.heightDp.dp)).background(Mark.Accent.color().tint(Emphasis.Progress)))
             }
             val titleType = if (isFocal) Type.Title else Type.Heading
             val titleStyle = titleType.style()

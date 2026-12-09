@@ -23,6 +23,6 @@ class CalendarImport(
     fun add(p: ImportPreview): Outcome.Applied? {
         if (p.fresh.isEmpty()) return null
         val now = clock.now()
-        return service.addAll(p.fresh.map { IcsImport.toItem(it, now) }, Texts.imported(p.fresh.size, p.fileName))
+        return service.addAll(p.fresh.map { IcsImport.toItem(it, now) }, Say.Imported(p.fresh.size, p.fileName))
     }
 }

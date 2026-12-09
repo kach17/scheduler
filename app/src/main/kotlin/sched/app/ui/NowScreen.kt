@@ -40,7 +40,6 @@ private val FOCUS_LEAD = 96.dp
 fun NowScreen(vm: MainViewModel) {
     val actions = LocalActions.current
     val s by vm.state.collectAsState()
-    val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -50,7 +49,7 @@ fun NowScreen(vm: MainViewModel) {
     LaunchedEffect(Unit) {
         while (true) {
             vm.refresh()
-            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            delay(vm.untilNextMinuteMs())
         }
     }
 
@@ -80,6 +79,7 @@ fun NowScreen(vm: MainViewModel) {
     LaunchedEffect(focusTop) { focusTop?.let { scroll.animateScrollTo((it * density.density - with(density) { FOCUS_LEAD.toPx() }).toInt().coerceAtLeast(0)) } }
     // The veil's value is only read while drawing, so the fade never recomposes the timeline; the blurred copy exists only while it shows.
     val veil = settleFloat(if (s.listening) 1f else 0f)
+    val veilTint = Mark.Tint.color()
     val veilOn by remember { derivedStateOf { veil.value > 0.01f } }
     var load by remember { mutableStateOf<Map<java.time.LocalDate, Int>>(emptyMap()) }
 
@@ -111,7 +111,7 @@ fun NowScreen(vm: MainViewModel) {
                         Timeline(layout, s.now, scroll, onTap = {}, modifier = Modifier.blur(Measure.Blur).inert(true))
                     }
                     Box(Modifier.fillMaxSize().drawBehind {
-                        drawRect(Brush.verticalGradient(0.25f to Color.Transparent, 0.78f to cs.primaryContainer.tint(Emphasis.ListeningVeil * veil.value)))
+                        drawRect(Brush.verticalGradient(0.25f to Color.Transparent, 0.78f to veilTint.tint(Emphasis.ListeningVeil * veil.value)))
                     })
                     Column(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = veil.value }.padding(start = Space.L, end = Space.L, bottom = reserve + Space.L)) {
                         Caption(Texts.RELEASE_TO_SEND)
@@ -187,7 +187,6 @@ fun NowScreen(vm: MainViewModel) {
 
 @Composable
 private fun TopBar(title: String, caption: String, waiting: Int, needsSetup: Boolean, onWaiting: () -> Unit, onSettings: () -> Unit, onTitle: () -> Unit, onSwipe: (Int) -> Unit) {
-    val cs = MaterialTheme.colorScheme
     Column {
         // The whole bar is the date: tap it to pick another day, swipe it to step through days. The settings button takes its own taps.
         AppTopBar(

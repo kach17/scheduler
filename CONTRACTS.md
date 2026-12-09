@@ -11,6 +11,8 @@ What every kind of component does, decided once in the kit (or one pure rule), s
 | Bottom of the screen | the toolbar, the "back to now" chip and the message are decided together: message and chip never show together, the chip only shows when nothing is open | `BottomLayer.decide` | same table test |
 | Back | closes what is on top, one layer at a time | `Back.top`, `BackRoot` | test `back` |
 | Text | is an `AppText(t, Type, Ink)`: a size from the type scale and a colour by meaning (Normal, Quiet, Accent, OnContainer, OnStrong, Inherit). Screens never pick a style or a colour for words | `KitText` | scan: no `MaterialTheme.typography`, no `Text(… color/style =`, no `LoadingIndicator(` outside the kit (the busy mark is `Busy`) |
+| Colour of drawings | is a `Mark` (Accent, Ground, Tint, Quiet): the now-line, a chosen day, the veil. Screens never touch the colour scheme | `KitSurface` | scan: no `colorScheme` / `cs.` outside the kit |
+| Time | is the app's `Clock`: nothing in screens or presentation reads the system clock, and the first `UiState` is built from it | `UiState.at`, `MainViewModel` | scan + test `clock` |
 | Dates in words | are said by `Texts` (`dayTitle`, `monthTitle`, `weekdayInitial`, `weekdayName`), once | `Texts` | scan: no `DateTimeFormatter` / `getDisplayName` in screens |
 | Pressed look | reads `rememberPress()`; nobody builds an interaction source | `KitInteraction` | scan |
 | Dialog buttons | are `DialogButton(label, onClick)` | `KitButtons` | |
@@ -24,12 +26,11 @@ What every kind of component does, decided once in the kit (or one pure rule), s
 | Notification | tapping it opens that item (not just the app); channel name from resources | `Reminders` | resource check |
 | App | adaptive + themed (monochrome) icon, predictive back on, a long-press shortcut to capture, a widget preview | manifest, `res/` | test `manifest` |
 
-## Known, not yet central
+## Wording
 
-- **Colours of drawings** (the now-line and dot, the month's day discs, the listening veil) are still picked in `Timeline`, `MonthOverlay` and `NowScreen`; only the colour of *words* is a role.
-- **Sentences built in core** (`ScheduleService`: "Skipped: …", "No free … slot …") do not come from `Texts`. Moving them needs core to return message kinds instead of text.
-- **Two voice pipelines**: the app's hold-to-talk (`MainViewModel`) and the widget's capture bar (`Capture`, `CaptureActivity`) each wire the speech listener and speaker themselves.
-- **`UiState` defaults** read the system clock instead of the `Clock` port.
+- The core never writes a sentence. `ScheduleService` returns `Say` facts (`Say.Skipped(title, day)`, `Say.NoSlotBeforeDeadline(length, deadline)`, …); `Texts.say` turns each into words, and `Texts.question(slot)` words the question for a missing piece. Wording is edited in one place, and a core test checks the meaning, not the English. Guard: test `words`.
+- Times, dates and lengths are written by `Fmt` (shared by core and app), so "16:00" and "1 h 20 min" are one way everywhere.
+- The command parser is rules for English. A second language needs its own rules as well as its own `Texts`; that is not a strings-only job.
 
 ## Deliberately not done
 

@@ -38,7 +38,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val hold = HoldToTalk()
     private val form = FormGuard()
 
-    private val _state = MutableStateFlow(UiState())
+    private val _state = MutableStateFlow(UiState.at(graph.clock.now()))
     val state: StateFlow<UiState> = _state
     private val _settings = MutableStateFlow(settingsModel.ui())
     val settings: StateFlow<SettingsUi> = _settings
@@ -71,6 +71,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Show the timeline from this day. Today is just one of the days. */
     fun showFrom(day: LocalDate) { _state.update { it.copy(anchor = day) }; refresh() }
+    /** How long until the clock's next whole minute: the timeline redraws then. */
+    fun untilNextMinuteMs(): Long { val n = graph.clock.now(); return 60_000L - (n.second * 1000L + n.nano / 1_000_000) }
+
     fun showToday() = showFrom(graph.clock.now().toLocalDate())
     /** The dots under the month. A month that cannot be read simply shows none. */
     suspend fun monthLoad(month: YearMonth): Map<LocalDate, Int> = withContext(Dispatchers.IO) {

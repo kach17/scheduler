@@ -25,7 +25,7 @@ private fun occ(title: String, sh: Int, sm: Int, eh: Int, em: Int, kind: Kind = 
 fun main() {
     // ---- wording the overlay, the widget and the spoken answer use
     check("saved line: today, tomorrow, later") {
-        fun applied(start: LocalDateTime?) = Outcome.Applied("x", listOf(Change(null, Item(kind = Kind.TASK, title = "Call mom", start = start))))
+        fun applied(start: LocalDateTime?) = Outcome.Applied(Say.Done("x"), listOf(Change(null, Item(kind = Kind.TASK, title = "Call mom", start = start))))
         eq(SavedLine.of(applied(NOW.withHour(16)), NOW), "Saved · Call mom · 16:00")
         eq(SavedLine.of(applied(NOW.plusDays(1).withHour(9)), NOW), "Saved · Call mom · Tomorrow 09:00")
         eq(SavedLine.of(applied(NOW.plusDays(4).withHour(9)), NOW), "Saved · Call mom · Fri 11 Dec 09:00")
@@ -33,7 +33,7 @@ fun main() {
     }
     check("saved line: anything that is not a new item keeps its own summary") {
         val it0 = Item(id = 1, kind = Kind.TASK, title = "A", start = NOW)
-        eq(SavedLine.of(Outcome.Applied("Done: A", listOf(Change(it0, it0.copy(status = Status.DONE)))), NOW), "Done: A")
+        eq(SavedLine.of(Outcome.Applied(Say.Done("A"), listOf(Change(it0, it0.copy(status = Status.DONE)))), NOW), "Done: A")
     }
     check("spoken next: one short sentence with absolute times") {
         eq(Texts.spokenNext(NowStatus.Clear, NOW), "Nothing planned.")
@@ -567,7 +567,9 @@ END:VCALENDAR"""
             Regex("""\bpointerInput\b"""),     // gestures (hold, swipe, tap-at) are kit modifiers, so every one behaves the same everywhere
             Regex("""MutableInteractionSource|collectIsPressedAsState"""),  // a pressed look reads rememberPress()
             Regex("""\bText\(.*(color|style)\s*="""), Regex("""\bLoadingIndicator\("""),  // words are AppText (a Type and an Ink); the busy mark is Busy
-            Regex("""DateTimeFormatter|getDisplayName"""),  // dates are said by Texts, once
+            Regex("""DateTimeFormatter|getDisplayName"""),
+            Regex("""\bcolorScheme\b|\bcs\.\w+"""),  // a colour is an Ink (words) or a Mark (drawings), never picked here
+            Regex("""System\.currentTimeMillis|LocalDateTime\.now|LocalDate\.now|Instant\.now"""),  // time is the app's Clock, so a test can set it  // dates are said by Texts, once
             Regex("""MaterialTheme\.typography"""), // a screen says which Type it is; only the kit turns that into a style
             Regex("""\.offset\(|\boffset\("""),  // things are placed with placedAt: sides by padding, so nothing can run past the screen's edge
         )
@@ -587,7 +589,7 @@ END:VCALENDAR"""
     }
 
     check("bottom layer: one rule for what shares the bottom of the screen") {
-        val ask = Panel.Ask(Outcome.NeedInfo(Command.AddReminder("A", When(), null), Slot.WHEN, "When?"))
+        val ask = Panel.Ask(Outcome.NeedInfo(Command.AddReminder("A", When(), null), Slot.WHEN))
         data class Case(val name: String, val panel: Panel, val listening: Boolean, val message: Boolean, val away: Boolean, val want: BottomLayer)
         val cases = listOf(
             Case("idle", Panel.None, false, false, false, BottomLayer(LayerKind.None, toolbar = true, chip = false, message = false)),
@@ -602,6 +604,22 @@ END:VCALENDAR"""
         cases.forEach { c -> eq(BottomLayer.decide(c.panel, c.listening, c.message, c.away), c.want, c.name) }
     }
 
+    check("words: the core says facts (Say), never sentences") {
+        val svc = java.io.File("core/src/main/kotlin/sched/core/ScheduleService.kt")
+        if (!svc.exists()) { println("      (skipped: run from the project root)"); return@check }
+        val sentence = Regex("\"[^\"]*[A-Za-z]{2,}[^\"]*\"")   // any word in quotes: the core's own words belong in Texts.say
+        val bad = svc.readLines().withIndex().filter { (_, l) -> sentence.containsMatchIn(l) && "error(" !in l && "require(" !in l && !l.trimStart().startsWith("//") && !l.trimStart().startsWith("*") && !l.trimStart().startsWith("/*") }
+            .map { (i, l) -> "${i + 1}: ${l.trim().take(90)}" }
+        check2(bad.isEmpty(), "make it a Say and word it in Texts.say:\n        " + bad.joinToString("\n        "))
+    }
+
+    check("clock: the presentation layer never reads the system clock itself") {
+        val files = sources("app/src/main/kotlin/sched/app/presentation").filter { java.io.File(it.first).name != "HoldToTalk.kt" }
+        if (files.isEmpty()) { println("      (skipped: run from the project root)"); return@check }
+        val bad = files.filter { Regex("""LocalDateTime\.now|LocalDate\.now|System\.currentTimeMillis|Instant\.now""").containsMatchIn(it.second) }.map { it.first }
+        check2(bad.isEmpty(), "read the Clock port instead: " + bad.joinToString())
+    }
+
     check("threads: only the view model's one runner leaves the main thread") {
         val ui = sources("app/src/main/kotlin/sched/app/ui").filter { java.io.File(it.first).name != "MainViewModel.kt" }
         if (ui.isEmpty()) { println("      (skipped: run from the project root)"); return@check }
@@ -612,8 +630,8 @@ END:VCALENDAR"""
 
     check("proposal: only one that removes something is the red one") {
         val it0 = Item(id = 1, kind = Kind.TASK, title = "A", start = NOW)
-        check2(Proposal("x", listOf(Change(it0, null)), true).destroys, "a delete is red")
-        check2(!Proposal("x", listOf(Change(null, it0)), true).destroys && !Proposal("x", listOf(Change(it0, it0.copy(title = "B"))), true).destroys, "adding and changing are not")
+        check2(Proposal(Say.Updated("x"), listOf(Change(it0, null)), true).destroys, "a delete is red")
+        check2(!Proposal(Say.Updated("x"), listOf(Change(null, it0)), true).destroys && !Proposal(Say.Updated("x"), listOf(Change(it0, it0.copy(title = "B"))), true).destroys, "adding and changing are not")
     }
 
     check("form guard: a changed form that is closed any way but a button comes back on request") {
@@ -639,7 +657,7 @@ END:VCALENDAR"""
     }
 
     check("back: closes what is on top, one layer at a time, then lets the phone have it") {
-        val base = UiState()
+        val base = UiState.at(NOW)
         eq(Back.top(base, importing = false), null, "nothing open: the phone's")
         val settings = base.copy(screen = Screen.Settings)
         eq(Back.top(settings, false), Layer.Settings)

@@ -1,7 +1,6 @@
 package sched.app.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,7 +28,6 @@ fun MonthOverlay(
     shown: LocalDate, today: LocalDate, counts: Map<LocalDate, Int>, onMonth: (YearMonth) -> Unit,
     onPick: (LocalDate) -> Unit, modifier: Modifier = Modifier,
 ) {
-    val cs = MaterialTheme.colorScheme
     var month by rememberSaveable { mutableStateOf(YearMonth.from(shown)) }
     LaunchedEffect(month) { onMonth(month) }
     val first = WeekFields.of(Locale.getDefault()).firstDayOfWeek
@@ -60,8 +58,7 @@ fun MonthOverlay(
 
 @Composable
 private fun DayCell(c: MonthCell, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val cs = MaterialTheme.colorScheme
-    val fill = settle(if (selected) cs.primary else if (c.today) cs.primaryContainer else cs.surfaceContainerHigh)
+    val fill = settle((if (selected) Mark.Accent else if (c.today) Mark.Tint else Mark.Quiet).color())
     val ink = if (selected) Ink.OnStrong else if (c.today) Ink.OnContainer else Ink.Normal
     val dim = if (!c.inMonth) Dim.Off else if (c.past && !selected) Dim.Past else Dim.None
     val press = rememberPress()
@@ -71,7 +68,7 @@ private fun DayCell(c: MonthCell, selected: Boolean, onClick: () -> Unit, modifi
             CappedFontScale { AppText(c.date.dayOfMonth.toString(), Type.Small, ink = ink) }
         }
         Row(Modifier.height(DOT * 2).padding(top = Space.Xxs), horizontalArrangement = Arrangement.spacedBy(Space.Xxs)) {
-            repeat(c.dots) { Box(Modifier.size(DOT).disc(cs.primary)) }
+            repeat(c.dots) { Box(Modifier.size(DOT).disc(Mark.Accent.color())) }
         }
     }
 }

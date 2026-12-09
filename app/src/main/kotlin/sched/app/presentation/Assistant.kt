@@ -106,7 +106,7 @@ class Assistant(
         return present(when {
             retry != null -> retry()
             cmd != null -> service.handle(cmd, extended = true)
-            else -> Outcome.Invalid(Texts.NOTHING_TO_EXTEND)
+            else -> Outcome.Invalid(Say.NothingToExtend)
         })
     }
 

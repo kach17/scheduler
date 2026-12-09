@@ -129,6 +129,28 @@ fun AppSurface(
     }
 }
 
+/**
+ * The colours of things drawn (a line, a dot, a fill), named by what they mean. Screens never pick a colour: a theme change or a
+ * contrast fix happens here, once. Words have [Ink] instead.
+ */
+enum class Mark {
+    /** The main colour: the now-line and its dot, a chosen day, progress, the dots under a day. */ Accent,
+    /** The screen's own colour: what covers the past. */ Ground,
+    /** The soft tint of the main colour: today in the month, the veil while the mic is held. */ Tint,
+    /** A quiet fill: a day with nothing special. */ Quiet;
+
+    @Composable
+    fun color(): Color {
+        val cs = MaterialTheme.colorScheme
+        return when (this) {
+            Mark.Accent -> cs.primary
+            Mark.Ground -> cs.surface
+            Mark.Tint -> cs.primaryContainer
+            Mark.Quiet -> cs.surfaceContainerHigh
+        }
+    }
+}
+
 /** The bar at the top of a sheet: drag it down to close (the sheet follows the finger), or use its action. Same handle the modal sheets have. */
 @Composable
 private fun SheetHandle(drag: SheetDrag, onDismiss: () -> Unit) {
